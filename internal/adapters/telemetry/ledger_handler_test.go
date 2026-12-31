@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"testing"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/security"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/thirdparty"
 )
 
 var (
@@ -625,5 +627,40 @@ func TestLedgerHandlerFallbackOwnsContextEnrichment(t *testing.T) {
 	assert.Len(t, attrs, 4)
 	for _, key := range []string{"principal", "actor", "trace_id", "calling_peer", "error"} {
 		assert.NotContains(t, attrs, key)
+	}
+}
+
+func TestLedgerHandlerStoresServiceCredentialRecords(t *testing.T) {
+	policy := func(value string) string { return fmt.Sprintf("principal-length:%d", len(value)) }
+	serviceID := id.NewServiceID()
+	group := map[string]any{"credential_source": "stored", "client_registration": "static", "client_id": "atlas", "secret_stored": true, "managed_by": "operator"}
+	metadata := model.ServiceCredentialMetadata{CredentialSource: model.CredentialSourceStored, ClientRegistration: model.ClientRegistrationStatic, ClientID: "atlas", SecretStored: true, ManagedBy: model.CredentialManagedByOperator}
+	common := map[string]any{"operator_principal": policy("operator-subject"), "service_id": serviceID.String(), "operation": "credential_write"}
+	for _, tc := range []struct {
+		event domainevent.Definition
+		attrs []slog.Attr
+		want  map[string]any
+	}{
+		{thirdparty.ServiceCredentialChanged,
+			[]slog.Attr{slog.Any("changes", []string{"secret"}), slog.Any("credential", metadata), slog.Any("previous_observed_credential", metadata)},
+			map[string]any{"changes": []any{"secret"}, "credential": group, "previous_observed_credential": group}},
+		{thirdparty.ServiceCredentialRejected, []slog.Attr{slog.String("reason", "secret_required")}, map[string]any{"reason": "secret_required"}},
+	} {
+		t.Run(tc.event.Name(), func(t *testing.T) {
+			appender := &ledgerCaptureAppender{}
+			handler := newPrincipalPolicyHandler(NewLedgerHandler(appender, enabledNoopHandler{}, time.Second), policy)
+			attrs := append([]slog.Attr{slog.Any("event", tc.event), slog.Any("operator_principal", id.NewPrincipal("operator-subject")), slog.Any("service_id", serviceID), slog.String("operation", "credential_write")}, tc.attrs...)
+
+			require.NoError(t, handler.Handle(context.Background(), ledgerRecord(attrs...)))
+
+			require.Len(t, appender.events, 1)
+			event := appender.events[0]
+			assert.Equal(t, tc.event.Name(), event.Event)
+			assert.Nil(t, event.Principal, "an operator write has no owner")
+			want := maps.Clone(common)
+			maps.Copy(want, tc.want)
+			assert.Equal(t, want, normalizeLedgerJSON(t, event.Attributes))
+			assert.False(t, tc.event.OwnerVisible())
+		})
 	}
 }

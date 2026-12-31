@@ -304,7 +304,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 			Expect(unauthenticated.Body.Close()).To(Succeed())
 			Expect(provider.Calls()).To(HaveLen(callsBefore))
 			assertReady(readStatus(serviceID), scenario.ResourceURL, scenario.IssuerURLs[0], "dcr")
-			Expect(service).NotTo(HaveKey("client_secret"))
+			expectStoredSecret(service, true)
 			Expect(provider.RegistrationCount()).To(Equal(1))
 			unknown := id.NewServiceID().String()
 			before := len(provider.Calls())
@@ -338,10 +338,10 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 			Expect(afterETag).To(Equal(etag))
 			Expect(afterService).To(Equal(beforeService))
 			Expect(readSession(serviceID)).To(Equal(beforeSession))
-			Expect(afterService).NotTo(HaveKey("client_secret"))
+			expectStoredSecret(afterService, true)
 			Expect(provider.RegistrationCount()).To(Equal(1))
 			refresh(serviceID)
-			assertRefreshCall(scenario.ResourceURL, beforeService["client_id"].(string))
+			assertRefreshCall(scenario.ResourceURL, credentialOf(beforeService)["client_id"].(string))
 		})
 
 		Context("and the issuer republishes its endpoints", func() {
@@ -363,8 +363,8 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 				updated := decodeJSON[map[string]any](response)
 				Expect(updated["endpoints"]).To(HaveKeyWithValue("authorize_endpoint", newAuthorize))
 				Expect(updated["endpoints"]).To(HaveKeyWithValue("token_endpoint", newToken))
-				Expect(updated["client_id"]).To(Equal(before["client_id"]))
-				Expect(updated["token_endpoint_auth_method"]).To(Equal(before["token_endpoint_auth_method"]))
+				Expect(credentialOf(updated)["client_id"]).To(Equal(credentialOf(before)["client_id"]))
+				Expect(credentialOf(updated)["token_endpoint_auth_method"]).To(Equal(credentialOf(before)["token_endpoint_auth_method"]))
 				Expect(updated["discovery"]).To(Equal(before["discovery"]))
 				Expect(provider.RegistrationCount()).To(Equal(1))
 				connect(serviceID, providerClient)
@@ -406,7 +406,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 				Expect(afterETag).To(Equal(etag))
 				Expect(readSession(serviceID)).NotTo(BeEmpty())
 				refresh(serviceID)
-				assertRefreshCall(scenario.ResourceURL, beforeService["client_id"].(string))
+				assertRefreshCall(scenario.ResourceURL, credentialOf(beforeService)["client_id"].(string))
 				Expect(provider.RegistrationCount()).To(Equal(1))
 			})
 		})
@@ -459,7 +459,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 					}
 				}
 				refresh(serviceID)
-				assertRefreshCall(override, updated["client_id"].(string))
+				assertRefreshCall(override, credentialOf(updated)["client_id"].(string))
 			})
 
 			// US4-S8 from specs/050-oauth2-protected-resource-discovery/spec.md
@@ -491,7 +491,8 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 			resourceB := verifiedResourceB()
 			connect(serviceID, providerClient)
 
-			assertRejected := func(request map[string]any, discoveryBacked bool) {
+			const sessionsBlockAudience = "resource_change_requires_no_sessions"
+			assertRejected := func(request map[string]any, message string, statusRecorded bool) {
 				before, etag := readService(serviceID)
 				beforeStatus := readStatus(serviceID)
 				beforeSession := readSession(serviceID)
@@ -506,7 +507,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 				response := update(serviceID, request)
 				Expect(response.StatusCode).To(Equal(http.StatusConflict))
 				Expect(decodeJSON[map[string]any](response)).To(Equal(map[string]any{
-					"error": "conflict", "message": "resource_change_requires_no_sessions",
+					"error": "conflict", "message": message,
 				}))
 				after, afterETag := readService(serviceID)
 				Expect(afterETag).To(Equal(etag))
@@ -519,18 +520,18 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 				Expect(stored.EncryptedRefreshToken).To(Equal(refreshToken))
 				Expect(provider.Calls()).To(HaveLen(callsBefore), "rejected audience changes must not contact the provider")
 				status := readStatus(serviceID)
-				if discoveryBacked {
+				if statusRecorded {
 					Expect(status).To(HaveKeyWithValue("status", "failed"))
-					Expect(status).To(HaveKeyWithValue("failure_reason", "resource_change_requires_no_sessions"))
+					Expect(status).To(HaveKeyWithValue("failure_reason", message))
 					Expect(status["last_success_at"]).To(Equal(beforeStatus["last_success_at"]))
 					Expect(status["last_attempt_at"]).NotTo(BeNil())
 					Expect(status["resource_url"]).To(Equal(beforeStatus["resource_url"]))
 				} else {
-					Expect(status).To(Equal(beforeStatus), "a manual conversion rejection must not write discovery status")
+					Expect(status).To(Equal(beforeStatus), "a refusal to leave discovery management must not write discovery status")
 				}
 			}
 
-			assertRejected(serviceRequest(resourceB), true)
+			assertRejected(serviceRequest(resourceB), sessionsBlockAudience, true)
 			pinA := serviceRequest(scenario.ResourceURL)
 			pinA["authorization_params"] = map[string]string{"resource": scenario.ResourceURL}
 			pinned := update(serviceID, pinA)
@@ -540,7 +541,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 
 			explicitB := serviceRequest(scenario.ResourceURL)
 			explicitB["authorization_params"] = map[string]string{"resource": resourceB}
-			assertRejected(explicitB, true)
+			assertRejected(explicitB, sessionsBlockAudience, true)
 			unchangedAudience := update(serviceID, serviceRequest(resourceB))
 			Expect(unchangedAudience.StatusCode).To(Equal(http.StatusOK))
 			retained := decodeJSON[map[string]any](unchangedAudience)
@@ -549,8 +550,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 			assertReady(readStatus(serviceID), resourceB, scenario.IssuerURLs[0], "dcr")
 
 			manual := map[string]any{
-				"display_name": "Files MCP", "client_id": fixtures.PublicClientService().ClientID.String(),
-				"token_endpoint_auth_method": "none", "issuer_uri": scenario.IssuerURLs[0],
+				"display_name": "Files MCP", "issuer_uri": scenario.IssuerURLs[0],
 				"discovery": map[string]any{"enable_discovery": false},
 				"endpoints": map[string]any{
 					"authorize_endpoint": scenario.IssuerURLs[0] + "/authorize",
@@ -558,7 +558,7 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 				},
 				"authorization_params": map[string]string{"resource": resourceB},
 			}
-			assertRejected(manual, false)
+			assertRejected(manual, leaveDiscoveryRefusal, false)
 		})
 
 		// US4-S10 from specs/050-oauth2-protected-resource-discovery/spec.md
@@ -664,11 +664,10 @@ var _ = Describe("Protected resource discovery status and refresh", func() {
 		It("should report not applicable without changing manual account connections", Label("protected-resource-discovery"), func() {
 			fixture := fixtures.PublicClientService()
 			request := map[string]any{
-				"display_name":               fixture.DisplayName,
-				"client_id":                  fixture.ClientID.String(),
-				"token_endpoint_auth_method": "none",
-				"issuer_uri":                 manualUpstream.URL(),
-				"discovery":                  map[string]any{"enable_discovery": false},
+				"display_name": fixture.DisplayName,
+				"credential":   map[string]any{"client_id": fixture.ClientID.String(), "token_endpoint_auth_method": "none"},
+				"issuer_uri":   manualUpstream.URL(),
+				"discovery":    map[string]any{"enable_discovery": false},
 				"endpoints": map[string]string{
 					"authorize_endpoint": manualUpstream.URL() + "/oauth/authorize",
 					"token_endpoint":     manualUpstream.URL() + "/oauth/token",

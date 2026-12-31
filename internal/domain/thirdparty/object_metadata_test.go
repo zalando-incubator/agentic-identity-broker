@@ -37,18 +37,25 @@ func TestProviderValidationAppliesObjectMetadataFirst(t *testing.T) {
 
 func TestObjectMetadataRejectsBeforeSideEffects(t *testing.T) {
 	const sentinel = "zz-metadata-sentinel"
-	for _, operation := range []string{"create", "update", "validate update", "discovery create", "discovery update"} {
+	for _, operation := range []string{"create", "update", "discovery create", "discovery update"} {
 		t.Run(operation, func(t *testing.T) {
 			var logs bytes.Buffer
 			calls := 0
 			record := func() { calls++ }
+			serviceID := id.NewServiceID()
+			discovery := operation == "discovery create" || operation == "discovery update"
 			repo := &functionFieldProviderRepository{
 				createFn: func(context.Context, *model.ThirdpartyOAuth2ProviderEntity) error { record(); return nil },
 				getFn: func(context.Context, id.ServiceID) (*model.ThirdpartyOAuth2ProviderEntity, error) {
-					record()
-					return minimalValidEntity(id.NewServiceID(), model.NewEncryptedSecret([]byte("opaque"))), nil
+					stored := minimalValidEntity(serviceID, model.NewEncryptedSecret([]byte("opaque")))
+					if discovery {
+						stored = readyRefreshProvider(model.TokenEndpointAuthMethodClientSecretBasic)
+						stored.ID = serviceID
+					}
+					return stored, nil
 				},
-				updateFn: func(context.Context, *model.ThirdpartyOAuth2ProviderEntity, *int64) error { record(); return nil },
+				updateFn:              func(context.Context, *model.ThirdpartyOAuth2ProviderEntity, *int64) error { record(); return nil },
+				updateConfigurationFn: func(context.Context, *model.ThirdpartyOAuth2ProviderEntity, int64) error { record(); return nil },
 			}
 			crypto := &functionFieldEncryption{encryptFn: func(context.Context, []byte, map[string]string) ([]byte, error) {
 				record()
@@ -59,10 +66,10 @@ func TestObjectMetadataRejectsBeforeSideEffects(t *testing.T) {
 				return "key", nil
 			}}
 			svc := NewThirdpartyOAuth2ProviderService(repo, crypto, keys, nil, false, slog.New(slog.NewJSONHandler(&logs, nil)))
-			entity := minimalValidEntity(id.NewServiceID(), model.NewPlaintextSecret("SECRET_SENTINEL"))
+			entity := minimalValidEntity(serviceID, model.NewPlaintextSecret("SECRET_SENTINEL"))
 			entity.ObjectMetadata = model.RestoreObjectMetadata(nil, map[string]string{sentinel: sentinel + "\x00"})
 			entity.ObjectMetadataProvided = true
-			if operation == "discovery create" || operation == "discovery update" {
+			if discovery {
 				resource := "https://must-not-discover.invalid/resource"
 				entity.Discovery.ResourceURL = &resource
 			}
@@ -72,14 +79,14 @@ func TestObjectMetadataRejectsBeforeSideEffects(t *testing.T) {
 			case "create", "discovery create":
 				err = svc.Create(context.Background(), entity)
 			case "update", "discovery update":
-				err = svc.Update(context.Background(), entity, nil)
-			case "validate update":
-				err = svc.ValidateUpdate(context.Background(), entity)
+				err = svc.WithScopedWriter(repo).UpdateConfiguration(context.Background(), entity, model.ServiceCredentialEcho{}, nil)
 			}
 			require.ErrorIs(t, err, model.ErrMetadataAnnotationsInvalidValue)
 			assert.NotContains(t, err.Error(), sentinel)
-			assert.Zero(t, calls, "no repository, discovery, branch-key, or encryption call")
-			assert.Equal(t, before, entity)
+			assert.Zero(t, calls, "no write, discovery, branch-key, or encryption call")
+			if operation == "create" {
+				assert.Equal(t, before, entity)
+			}
 			assert.NotContains(t, logs.String(), sentinel)
 		})
 	}

@@ -153,7 +153,7 @@ func TestServiceIconPostgresInvalidUpdateIsAtomic(t *testing.T) {
 	candidate.DisplayName = "Must not persist"
 	candidate.ClientID = "must-not-persist"
 	candidate.Secret = model.NewPlaintextSecret("must-not-persist")
-	require.Error(t, service.Update(ctx, candidate, nil))
+	require.Error(t, service.UpdateConfiguration(ctx, candidate, model.ServiceCredentialEcho{}, nil))
 	after, err := repo.Get(ctx, entity.ID)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)

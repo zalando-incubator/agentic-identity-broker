@@ -46,7 +46,7 @@ func TestServiceIconCurrentSessionProjections(t *testing.T) {
 		current, err := providers.Get(ctx, provider.ID)
 		require.NoError(t, err)
 		current.IconSVG, current.IconSVGProvided = icon, true
-		require.NoError(t, providers.Update(ctx, current, nil))
+		require.NoError(t, providers.UpdateConfiguration(ctx, current, model.ServiceCredentialEcho{}, nil))
 		list, err := service.ListUserSessions(ctx, principal)
 		require.NoError(t, err)
 		require.Len(t, list, 1)

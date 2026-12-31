@@ -143,15 +143,17 @@ var _ = Describe("Protected resource registration performance", func() {
 						result.status = response.StatusCode
 						if response.StatusCode == http.StatusCreated {
 							var service struct {
-								ID        string `json:"id"`
-								ClientID  string `json:"client_id"`
+								ID         string `json:"id"`
+								Credential struct {
+									ClientID string `json:"client_id"`
+								} `json:"credential"`
 								Discovery struct {
 									ClientMethod string `json:"client_method"`
 								} `json:"discovery"`
 							}
 							result.err = json.NewDecoder(response.Body).Decode(&service)
 							result.serviceID = service.ID
-							result.clientID = service.ClientID
+							result.clientID = service.Credential.ClientID
 							result.clientMethod = service.Discovery.ClientMethod
 						} else {
 							_, result.err = io.Copy(io.Discard, response.Body)

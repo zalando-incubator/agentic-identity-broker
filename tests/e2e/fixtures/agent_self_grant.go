@@ -120,7 +120,7 @@ func AgentGrantPlatformBody() map[string]any {
 		scopes = append(scopes, map[string]string{"scope_value": scope, "description": "Platform " + scope})
 	}
 	return map[string]any{
-		"canonical_id": "platform", "display_name": "Platform", "client_id": "platform-client", "token_endpoint_auth_method": "none",
+		"canonical_id": "platform", "display_name": "Platform", "credential": map[string]any{"client_id": "platform-client", "token_endpoint_auth_method": "none"},
 		"issuer_uri": agentGrantPlatformOrigin, "discovery": map[string]bool{"enable_discovery": false},
 		"endpoints": map[string]string{"token_endpoint": agentGrantPlatformOrigin + "/token", "authorize_endpoint": agentGrantPlatformOrigin + "/authorize"},
 		"scopes":    scopes,

@@ -25,7 +25,8 @@ const providerColumns = `
 	s.token_endpoint, s.authorize_endpoint, s.scopes,
 	COALESCE((SELECT array_agg(pr.resource_uri ORDER BY pr.resource_uri)
 	          FROM service_protected_resources pr WHERE pr.service_id = s.id), ARRAY[]::text[]),
-	s.authorization_params, s.created_at, s.updated_at, s.version, s.credential_source, s.credential_source_transitioned, s.client_registration, s.icon_svg, s.labels, s.annotations, s.client_identity_epoch`
+	s.authorization_params, s.created_at, s.updated_at, s.version, s.credential_source, s.credential_source_transitioned, s.client_registration, s.icon_svg, s.labels, s.annotations, s.client_identity_epoch,
+	s.credential_changed_at`
 
 type PostgresThirdpartyOAuth2ProviderRepository struct{ adapter *Adapter }
 
@@ -59,12 +60,12 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) Create(ctx context.Context,
 		enable_discovery, metadata_url, resource_url, client_method, resource_explicit,
 		discovery_last_attempt_at, discovery_last_success_at, discovery_failure_reason,
 		token_endpoint, authorize_endpoint, scopes, authorization_params, created_at, updated_at,
-		credential_source, credential_source_transitioned, client_registration, version, icon_svg, labels, annotations
-	) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,FALSE,$24,1,$25,$26,$27)`,
+		credential_source, credential_source_transitioned, client_registration, version, icon_svg, labels, annotations, credential_changed_at
+	) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,FALSE,$24,1,$25,$26,$27,$28)`,
 		record.ID, record.CanonicalID, record.DisplayName, record.ClientID, record.SecretCiphertext, record.TokenEndpointAuthMethod, record.Flavor, record.IssuerURI,
 		record.EnableDiscovery, record.MetadataURL, record.ResourceURL, record.ClientMethod, record.ResourceExplicit,
 		record.DiscoveryLastAttemptAt, record.DiscoveryLastSuccessAt, record.DiscoveryFailureReason,
-		record.TokenEndpoint, record.AuthorizeEndpoint, record.Scopes, record.AuthorizationParams, record.CreatedAt, record.UpdatedAt, record.CredentialSource, record.ClientRegistration, record.IconSVG, record.Labels, record.Annotations)
+		record.TokenEndpoint, record.AuthorizeEndpoint, record.Scopes, record.AuthorizationParams, record.CreatedAt, record.UpdatedAt, record.CredentialSource, record.ClientRegistration, record.IconSVG, record.Labels, record.Annotations, record.CredentialChangedAt)
 	if err != nil {
 		return providerStorageError("CreateThirdpartyOAuth2Provider", err, "failed to create provider")
 	}
@@ -219,58 +220,173 @@ type clientIdentityChangeInput struct {
 }
 
 func (r *PostgresThirdpartyOAuth2ProviderRepository) update(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64, change *clientIdentityChangeInput) (err error) {
-	ctx, endSpan := startStorageSpan(ctx, "storage.update.thirdparty_provider", "UpdateThirdpartyOAuth2Provider")
+	const operation = "UpdateThirdpartyOAuth2Provider"
+	ctx, endSpan := startStorageSpan(ctx, "storage.update.thirdparty_provider", operation)
 	defer func() { endSpan(err) }()
 
-	if err := r.requireDB("UpdateThirdpartyOAuth2Provider"); err != nil {
+	return r.writeProvider(ctx, operation, entity, expectedVersion, func(ctx context.Context, tx *sql.Tx, record *ThirdpartyOAuth2ProviderRecord, retainParams bool) (func(), error) {
+		return updateFullRow(ctx, tx, operation, entity, record, retainParams, expectedVersion, change)
+	})
+}
+
+// UpdateConfiguration implements ports.ThirdpartyOAuth2ProviderScopedWriter.
+func (r *PostgresThirdpartyOAuth2ProviderRepository) UpdateConfiguration(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64) (err error) {
+	const operation = "UpdateThirdpartyOAuth2ProviderConfiguration"
+	ctx, endSpan := startStorageSpan(ctx, "storage.update_configuration.thirdparty_provider", operation)
+	defer func() { endSpan(err) }()
+
+	return r.writeProvider(ctx, operation, entity, &expectedVersion, func(ctx context.Context, tx *sql.Tx, record *ThirdpartyOAuth2ProviderRecord, _ bool) (func(), error) {
+		var createdAt time.Time
+		var version int64
+		err := tx.QueryRowContext(ctx, `UPDATE thirdparty_oauth2_services SET display_name=$3, canonical_id=$4, icon_svg=$5,
+			oauth2_flavor=$6, issuer_uri=$7, enable_discovery=$8, metadata_url=$9, resource_url=$10, client_method=$11, resource_explicit=$12,
+			token_endpoint=$13, authorize_endpoint=$14, scopes=$15, authorization_params=$16, labels=$17, annotations=$18,
+			updated_at=$19, version=version+1
+			WHERE id=$1 AND version=$2 RETURNING created_at, version`,
+			record.ID, expectedVersion, record.DisplayName, record.CanonicalID, record.IconSVG,
+			record.Flavor, record.IssuerURI, record.EnableDiscovery, record.MetadataURL, record.ResourceURL, record.ClientMethod, record.ResourceExplicit,
+			record.TokenEndpoint, record.AuthorizeEndpoint, record.Scopes, record.AuthorizationParams, record.Labels, record.Annotations,
+			record.UpdatedAt).Scan(&createdAt, &version)
+		if err != nil {
+			return nil, providerStorageError(operation, err, "failed to update provider configuration")
+		}
+		if err := replaceProtectedResources(ctx, tx, operation, entity.ID, record.ProtectedResources); err != nil {
+			return nil, err
+		}
+		return func() {
+			entity.CreatedAt, entity.UpdatedAt, entity.Version = createdAt, record.UpdatedAt, version
+			entity.CanonicalID = record.CanonicalID
+			entity.AuthorizationParams = maps.Clone(map[string]string(record.AuthorizationParams))
+			entity.ResourceExplicit = record.ResourceExplicit
+		}, nil
+	})
+}
+
+// ReplaceCredential implements ports.ThirdpartyOAuth2ProviderScopedWriter.
+func (r *PostgresThirdpartyOAuth2ProviderRepository) ReplaceCredential(ctx context.Context, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion int64, identityChange *model.ClientIdentityChange) (err error) {
+	const operation = "ReplaceThirdpartyOAuth2ProviderCredential"
+	ctx, endSpan := startStorageSpan(ctx, "storage.replace_credential.thirdparty_provider", operation)
+	defer func() { endSpan(err) }()
+
+	return r.writeProvider(ctx, operation, entity, &expectedVersion, func(ctx context.Context, tx *sql.Tx, record *ThirdpartyOAuth2ProviderRecord, _ bool) (func(), error) {
+		var createdAt time.Time
+		var version, epoch int64
+		var transitioned bool
+		err := tx.QueryRowContext(ctx, `UPDATE thirdparty_oauth2_services SET client_id=$3, client_secret_encrypted=$4, token_endpoint_auth_method=$5,
+			credential_source_transitioned=credential_source_transitioned OR credential_source IS DISTINCT FROM $6,
+			credential_source=$6, client_registration=$7, credential_changed_at=$8,
+			oauth2_flavor=$9, issuer_uri=$10, token_endpoint=$11, authorize_endpoint=$12, canonical_id=$13,
+			resource_url=$14, client_method=$15, resource_explicit=$16,
+			discovery_last_attempt_at=$17, discovery_last_success_at=$18, discovery_failure_reason=$19,
+			updated_at=$20, version=version+1, client_identity_epoch=client_identity_epoch + CASE WHEN $21 THEN 1 ELSE 0 END
+			WHERE id=$1 AND version=$2 RETURNING created_at, version, credential_source_transitioned, client_identity_epoch`,
+			record.ID, expectedVersion, record.ClientID, record.SecretCiphertext, record.TokenEndpointAuthMethod,
+			record.CredentialSource, record.ClientRegistration, record.CredentialChangedAt,
+			record.Flavor, record.IssuerURI, record.TokenEndpoint, record.AuthorizeEndpoint, record.CanonicalID,
+			record.ResourceURL, record.ClientMethod, record.ResourceExplicit,
+			record.DiscoveryLastAttemptAt, record.DiscoveryLastSuccessAt, record.DiscoveryFailureReason,
+			record.UpdatedAt, identityChange != nil).Scan(&createdAt, &version, &transitioned, &epoch)
+		if err != nil {
+			return nil, providerStorageError(operation, err, "failed to replace provider credential")
+		}
+		if identityChange != nil {
+			if err := appendClientIdentityChange(ctx, tx, operation, record.ID, epoch, identityChange.ClientID, identityChange.ChangedAt); err != nil {
+				return nil, err
+			}
+		}
+		return func() {
+			entity.CreatedAt, entity.UpdatedAt, entity.Version = createdAt, record.UpdatedAt, version
+			entity.CredentialSourceTransitioned, entity.ClientIdentityEpoch = transitioned, epoch
+		}, nil
+	})
+}
+
+// lockedProvider holds the stored values that a write compares with or keeps.
+type lockedProvider struct {
+	issuerURI           string
+	resourceURL         sql.NullString
+	authorizationParams providerAuthorizationParams
+	resourceExplicit    bool
+	version             int64
+	source              string
+	canonicalID         *string
+}
+
+// writeProvider locks the row, checks the version, completes omitted members from the stored row
+// and applies the session-count rules before write runs. It commits only if write succeeds, and
+// changes entity only after the commit.
+func (r *PostgresThirdpartyOAuth2ProviderRepository) writeProvider(ctx context.Context, operation string, entity *model.ThirdpartyOAuth2ProviderEntity, expectedVersion *int64,
+	write func(ctx context.Context, tx *sql.Tx, record *ThirdpartyOAuth2ProviderRecord, retainParams bool) (applyToEntity func(), err error),
+) error {
+	if err := r.requireDB(operation); err != nil {
 		return err
 	}
 	if entity == nil || entity.ID.IsZero() {
-		return storage.NewStorageError("UpdateThirdpartyOAuth2Provider", storage.ErrorKindValidation, nil, "provider and provider ID are required")
+		return storage.NewStorageError(operation, storage.ErrorKindValidation, nil, "provider and provider ID are required")
 	}
 	execCtx, cancel := context.WithTimeout(ctx, r.adapter.timeouts.Write)
 	defer cancel()
 	tx, err := r.adapter.db.BeginTx(execCtx, nil)
 	if err != nil {
-		return providerStorageError("UpdateThirdpartyOAuth2Provider", err, "failed to begin transaction")
+		return providerStorageError(operation, err, "failed to begin transaction")
 	}
 	defer func() { _ = tx.Rollback() }()
-	var previousIssuerURI string
-	var previousResourceURL sql.NullString
-	var previousAuthorizationParams providerAuthorizationParams
-	var previousResourceExplicit bool
-	var previousVersion int64
-	var previousSource string
-	var previousCanonicalID *string
+	var stored lockedProvider
 	err = tx.QueryRowContext(execCtx, `SELECT issuer_uri, resource_url, authorization_params, resource_explicit, version, credential_source, canonical_id
 		FROM thirdparty_oauth2_services WHERE id=$1 FOR UPDATE`, entity.ID).
-		Scan(&previousIssuerURI, &previousResourceURL, &previousAuthorizationParams, &previousResourceExplicit, &previousVersion, &previousSource, &previousCanonicalID)
+		Scan(&stored.issuerURI, &stored.resourceURL, &stored.authorizationParams, &stored.resourceExplicit, &stored.version, &stored.source, &stored.canonicalID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return storage.NewStorageError("UpdateThirdpartyOAuth2Provider", storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
+		return storage.NewStorageError(operation, storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
 	}
 	if err != nil {
-		return providerStorageError("UpdateThirdpartyOAuth2Provider", err, "failed to lock provider")
+		return providerStorageError(operation, err, "failed to lock provider")
 	}
-	if expectedVersion != nil && previousVersion != *expectedVersion {
-		return storage.NewStorageError("UpdateThirdpartyOAuth2Provider", storage.ErrorKindConflict, nil, "provider version or discovery attempt is stale")
+	if expectedVersion != nil && stored.version != *expectedVersion {
+		return staleProvider(operation)
 	}
+	record, retainParams, err := stored.record(entity)
+	if err != nil {
+		return storage.NewStorageError(operation, storage.ErrorKindValidation, err, "failed to convert entity to record")
+	}
+	if err := stored.requireNoSessions(execCtx, tx, operation, record); err != nil {
+		return err
+	}
+	applyToEntity, err := write(execCtx, tx, record, retainParams)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return providerStorageError(operation, err, "failed to commit transaction")
+	}
+	applyToEntity()
+	return nil
+}
 
+func staleProvider(operation string) error {
+	return storage.NewStorageError(operation, storage.ErrorKindConflict, storage.ErrProviderVersionStale, "provider version or discovery attempt is stale")
+}
+
+// record converts entity after it takes omitted members from the stored row. retainParams reports
+// that the stored authorization parameters stay unchanged.
+func (stored *lockedProvider) record(entity *model.ThirdpartyOAuth2ProviderEntity) (record *ThirdpartyOAuth2ProviderRecord, retainParams bool, err error) {
 	paramsOmitted := entity.AuthorizationParams == nil
 	proposed := *entity
 	if proposed.CredentialSource == "" && !proposed.CredentialSourceProvided {
-		proposed.CredentialSource = model.CredentialSource(previousSource)
+		proposed.CredentialSource = model.CredentialSource(stored.source)
 	}
 	if proposed.ClearCanonicalID {
 		proposed.CanonicalID = nil
 	} else if proposed.CanonicalID == nil {
-		proposed.CanonicalID = previousCanonicalID
+		proposed.CanonicalID = stored.canonicalID
 	}
 	if paramsOmitted {
-		proposed.AuthorizationParams = map[string]string(previousAuthorizationParams)
-		proposed.ResourceExplicit = previousResourceExplicit
+		proposed.AuthorizationParams = map[string]string(stored.authorizationParams)
+		proposed.ResourceExplicit = stored.resourceExplicit
 	}
-	retainParams := paramsOmitted
-	if proposed.Discovery.ResourceURL != nil {
+	retainParams = paramsOmitted
+	if proposed.Discovery.ResourceURL == nil {
+		proposed.ResourceExplicit = false
+	} else {
 		_, hasResource := proposed.AuthorizationParams["resource"]
 		if !paramsOmitted && !hasResource {
 			proposed.ResourceExplicit = false
@@ -285,25 +401,34 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) update(ctx context.Context,
 			retainParams = false
 		}
 	}
-	record, err := entityToRecord(&proposed)
-	if err != nil {
-		return storage.NewStorageError("UpdateThirdpartyOAuth2Provider", storage.ErrorKindValidation, err, "failed to convert entity to record")
+	record, err = entityToRecord(&proposed)
+	return record, retainParams, err
+}
+
+// requireNoSessions refuses an issuer or audience change of a discovery-backed service that has
+// user sessions.
+func (stored *lockedProvider) requireNoSessions(ctx context.Context, tx *sql.Tx, operation string, record *ThirdpartyOAuth2ProviderRecord) error {
+	if !stored.resourceURL.Valid && record.ResourceURL == nil {
+		return nil
 	}
-	issuerChanged := previousIssuerURI != record.IssuerURI && (previousResourceURL.Valid || record.ResourceURL != nil)
-	resourceChanged := (previousResourceURL.Valid || record.ResourceURL != nil) &&
-		previousAuthorizationParams["resource"] != record.AuthorizationParams["resource"]
-	if issuerChanged || resourceChanged {
-		var sessionCount int
-		if err := tx.QueryRowContext(execCtx, `SELECT COUNT(*) FROM user_sessions WHERE service_id=$1`, record.ID).Scan(&sessionCount); err != nil {
-			return providerStorageError("UpdateThirdpartyOAuth2Provider", err, "failed to count provider sessions")
-		}
-		if sessionCount != 0 {
-			if issuerChanged {
-				return storage.NewStorageError("UpdateThirdpartyOAuth2Provider", storage.ErrorKindConflict, storage.ErrIssuerChangeHasSessions, "issuer change requires no user sessions")
-			}
-			return storage.NewStorageError("UpdateThirdpartyOAuth2Provider", storage.ErrorKindConflict, storage.ErrResourceChangeHasSessions, "resource change requires no user sessions")
-		}
+	issuerChanged := stored.issuerURI != record.IssuerURI
+	if !issuerChanged && stored.authorizationParams["resource"] == record.AuthorizationParams["resource"] {
+		return nil
 	}
+	var sessionCount int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_sessions WHERE service_id=$1`, record.ID).Scan(&sessionCount); err != nil {
+		return providerStorageError(operation, err, "failed to count provider sessions")
+	}
+	if sessionCount == 0 {
+		return nil
+	}
+	if issuerChanged {
+		return storage.NewStorageError(operation, storage.ErrorKindConflict, storage.ErrIssuerChangeHasSessions, "issuer change requires no user sessions")
+	}
+	return storage.NewStorageError(operation, storage.ErrorKindConflict, storage.ErrResourceChangeHasSessions, "resource change requires no user sessions")
+}
+
+func updateFullRow(ctx context.Context, tx *sql.Tx, operation string, entity *model.ThirdpartyOAuth2ProviderEntity, record *ThirdpartyOAuth2ProviderRecord, retainParams bool, expectedVersion *int64, change *clientIdentityChangeInput) (func(), error) {
 	canonicalIDOmitted := !entity.ClearCanonicalID && record.CanonicalID == nil
 	query := `UPDATE thirdparty_oauth2_services SET display_name=$2, client_id=$3, client_secret_encrypted=$4,
 		token_endpoint_auth_method=$5, oauth2_flavor=$6, issuer_uri=$7, enable_discovery=$8, metadata_url=$9,
@@ -313,7 +438,7 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) update(ctx context.Context,
 		canonical_id=CASE WHEN $21 THEN NULL WHEN $22 THEN canonical_id ELSE $23 END,
 		credential_source_transitioned=credential_source_transitioned OR credential_source IS DISTINCT FROM $25,
 		credential_source=$25, client_registration=$26, icon_svg=$27, labels=$28, annotations=$29,
-		updated_at=$24, version=version+1,
+		updated_at=$24, credential_changed_at=$31, version=version+1,
 		client_identity_epoch=client_identity_epoch + CASE WHEN $30 THEN 1 ELSE 0 END WHERE id=$1
 		AND ($10::text IS NULL OR resource_url IS NULL OR discovery_last_attempt_at < $13)`
 	args := []any{record.ID, record.DisplayName, record.ClientID, record.SecretCiphertext, record.TokenEndpointAuthMethod, record.Flavor, record.IssuerURI,
@@ -321,9 +446,9 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) update(ctx context.Context,
 		record.DiscoveryLastAttemptAt, record.DiscoveryLastSuccessAt, record.DiscoveryFailureReason,
 		record.TokenEndpoint, record.AuthorizeEndpoint, record.Scopes,
 		retainParams, record.AuthorizationParams, entity.ClearCanonicalID, canonicalIDOmitted, record.CanonicalID, record.UpdatedAt, record.CredentialSource, record.ClientRegistration, record.IconSVG, record.Labels, record.Annotations,
-		change != nil}
+		change != nil, record.CredentialChangedAt}
 	if expectedVersion != nil {
-		query += ` AND version=$31`
+		query += ` AND version=$32`
 		args = append(args, *expectedVersion)
 	}
 	query += ` RETURNING created_at, authorization_params, version, canonical_id, resource_explicit, credential_source, credential_source_transitioned, icon_svg, client_identity_epoch`
@@ -336,56 +461,66 @@ func (r *PostgresThirdpartyOAuth2ProviderRepository) update(ctx context.Context,
 	var transitioned bool
 	var iconSVG *string
 	var clientIdentityEpoch int64
-	err = tx.QueryRowContext(execCtx, query, args...).Scan(&createdAt, &authorizationParams, &version, &canonicalID, &resourceExplicit, &source, &transitioned, &iconSVG, &clientIdentityEpoch)
+	err := tx.QueryRowContext(ctx, query, args...).Scan(&createdAt, &authorizationParams, &version, &canonicalID, &resourceExplicit, &source, &transitioned, &iconSVG, &clientIdentityEpoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		if expectedVersion != nil || record.ResourceURL != nil {
 			var exists bool
-			if existsErr := tx.QueryRowContext(execCtx, `SELECT EXISTS(SELECT 1 FROM thirdparty_oauth2_services WHERE id=$1)`, record.ID).Scan(&exists); existsErr != nil {
-				return providerStorageError("UpdateThirdpartyOAuth2Provider", existsErr, "failed to check provider")
+			if existsErr := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM thirdparty_oauth2_services WHERE id=$1)`, record.ID).Scan(&exists); existsErr != nil {
+				return nil, providerStorageError(operation, existsErr, "failed to check provider")
 			}
 			if exists {
-				return storage.NewStorageError("UpdateThirdpartyOAuth2Provider", storage.ErrorKindConflict, nil, "provider version or discovery attempt is stale")
+				return nil, staleProvider(operation)
 			}
 		}
-		return storage.NewStorageError("UpdateThirdpartyOAuth2Provider", storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
+		return nil, storage.NewStorageError(operation, storage.ErrorKindNotFound, ports.ErrNotFound, "provider not found")
 	}
 	if err != nil {
-		return providerStorageError("UpdateThirdpartyOAuth2Provider", err, "failed to update provider")
+		return nil, providerStorageError(operation, err, "failed to update provider")
 	}
 	if expectedVersion != nil {
-		currentResources, err := protectedResources(execCtx, tx, entity.ID)
-		if err != nil {
-			return providerStorageError("UpdateThirdpartyOAuth2Provider", err, "failed to list protected resources")
-		}
-		slices.Sort(currentResources)
-		slices.Sort(record.ProtectedResources)
-		if !slices.Equal(currentResources, record.ProtectedResources) {
-			if _, err = tx.ExecContext(execCtx, `DELETE FROM service_protected_resources WHERE service_id=$1`, record.ID); err != nil {
-				return providerStorageError("UpdateThirdpartyOAuth2Provider", err, "failed to replace protected resources")
-			}
-			if err = insertProtectedResources(execCtx, tx, entity.ID, record.ProtectedResources); err != nil {
-				return err
-			}
+		if err := replaceProtectedResources(ctx, tx, operation, entity.ID, record.ProtectedResources); err != nil {
+			return nil, err
 		}
 	}
 	if change != nil {
-		if _, err = tx.ExecContext(execCtx, `INSERT INTO service_client_identity_changes (service_id, epoch, client_id, changed_at) VALUES ($1, $2, $3, $4)`,
-			record.ID, clientIdentityEpoch, change.clientID.String(), change.changedAt); err != nil {
-			return providerStorageError("UpdateThirdpartyOAuth2Provider", err, "failed to record client identity change")
+		if err := appendClientIdentityChange(ctx, tx, operation, record.ID, clientIdentityEpoch, change.clientID, change.changedAt); err != nil {
+			return nil, err
 		}
 	}
-	if err = tx.Commit(); err != nil {
-		return providerStorageError("UpdateThirdpartyOAuth2Provider", err, "failed to commit transaction")
+	return func() {
+		entity.CreatedAt, entity.UpdatedAt, entity.Version = createdAt, record.UpdatedAt, version
+		entity.ClientIdentityEpoch = clientIdentityEpoch
+		entity.CanonicalID = canonicalID
+		entity.IconSVG = iconSVG
+		entity.AuthorizationParams = maps.Clone(map[string]string(authorizationParams))
+		entity.ResourceExplicit = resourceExplicit
+		entity.CredentialSource = model.CredentialSource(source)
+		entity.ClientRegistration = model.ClientRegistration(record.ClientRegistration)
+		entity.CredentialSourceTransitioned = transitioned
+	}, nil
+}
+
+func replaceProtectedResources(ctx context.Context, tx *sql.Tx, operation string, serviceID id.ServiceID, resources []string) error {
+	current, err := protectedResources(ctx, tx, serviceID)
+	if err != nil {
+		return providerStorageError(operation, err, "failed to list protected resources")
 	}
-	entity.CreatedAt, entity.UpdatedAt, entity.Version = createdAt, record.UpdatedAt, version
-	entity.ClientIdentityEpoch = clientIdentityEpoch
-	entity.CanonicalID = canonicalID
-	entity.IconSVG = iconSVG
-	entity.AuthorizationParams = maps.Clone(map[string]string(authorizationParams))
-	entity.ResourceExplicit = resourceExplicit
-	entity.CredentialSource = model.CredentialSource(source)
-	entity.ClientRegistration = model.ClientRegistration(record.ClientRegistration)
-	entity.CredentialSourceTransitioned = transitioned
+	slices.Sort(current)
+	slices.Sort(resources)
+	if slices.Equal(current, resources) {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM service_protected_resources WHERE service_id=$1`, serviceID); err != nil {
+		return providerStorageError(operation, err, "failed to replace protected resources")
+	}
+	return insertProtectedResources(ctx, tx, serviceID, resources)
+}
+
+func appendClientIdentityChange(ctx context.Context, tx *sql.Tx, operation, serviceID string, epoch int64, clientID id.ClientID, changedAt time.Time) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO service_client_identity_changes (service_id, epoch, client_id, changed_at) VALUES ($1, $2, $3, $4)`,
+		serviceID, epoch, clientID.String(), changedAt); err != nil {
+		return providerStorageError(operation, err, "failed to record client identity change")
+	}
 	return nil
 }
 
@@ -663,7 +798,7 @@ func scanProvider(scanner providerRowScanner) (*ThirdpartyOAuth2ProviderRecord, 
 		&record.Scopes, pq.Array(&record.ProtectedResources), &record.AuthorizationParams,
 		&record.CreatedAt, &record.UpdatedAt, &record.Version,
 		&record.CredentialSource, &record.CredentialSourceTransitioned, &record.ClientRegistration, &record.IconSVG,
-		&record.Labels, &record.Annotations, &record.ClientIdentityEpoch,
+		&record.Labels, &record.Annotations, &record.ClientIdentityEpoch, &record.CredentialChangedAt,
 	)
 	return &record, err
 }
@@ -710,6 +845,9 @@ func providerStorageError(operation string, err error, message string) error {
 	if errors.As(err, &pgErr) {
 		if pgErr.Code == "23505" && pgErr.ConstraintName == "ux_thirdparty_oauth2_services_dcr_issuer_client_id" {
 			return storage.NewStorageError(operation, storage.ErrorKindConflict, fmt.Errorf("%w: %w", storage.ErrDuplicateDCRClientIdentity, err), message)
+		}
+		if pgErr.Code == "23505" && pgErr.ConstraintName == "uq_thirdparty_oauth2_services_canonical_id" {
+			return storage.NewStorageError(operation, storage.ErrorKindConflict, fmt.Errorf("%w: %w", storage.ErrServiceCanonicalIDTaken, err), message)
 		}
 		if pgErr.Code == "23505" || pgErr.Code == "23503" {
 			return storage.NewStorageError(operation, storage.ErrorKindConflict, err, message)

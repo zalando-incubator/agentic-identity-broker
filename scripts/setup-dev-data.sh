@@ -37,8 +37,9 @@ echo ""
 
 # Helper: look up entity ID from a list endpoint by matching a field value.
 # Uses jq when available (Docker container), falls back to grep for host environments.
+# A dot in <field> selects a nested member.
 # Usage: lookup_id_by_field <endpoint> <field> <value>
-# Example: lookup_id_by_field "services" "client_id" "weather-api-client"
+# Example: lookup_id_by_field "services" "credential.client_id" "weather-api-client"
 lookup_id_by_field() {
 	local endpoint="$1"
 	local field="$2"
@@ -49,7 +50,7 @@ lookup_id_by_field() {
 		return 1
 	}
 	if command -v jq >/dev/null 2>&1; then
-		found=$(printf '%s' "$response" | jq -r --arg f "$field" --arg v "$value" '(if type == "array" then . else (.items // []) end)[] | select(.[$f] == $v) | .id' | head -1)
+		found=$(printf '%s' "$response" | jq -r --arg f "$field" --arg v "$value" '(if type == "array" then . else (.items // []) end)[] | select(getpath($f | split(".")) == $v) | .id' | head -1)
 	else
 		# Fallback: requires python3 (host environments)
 		found=$(printf '%s' "$response" | python3 -c '
@@ -58,7 +59,10 @@ field, value = sys.argv[1], sys.argv[2]
 data = json.load(sys.stdin)
 items = data if isinstance(data, list) else data.get("items", [])
 for item in items:
-    if isinstance(item, dict) and item.get(field) == value:
+    found = item
+    for name in field.split("."):
+        found = found.get(name) if isinstance(found, dict) else None
+    if found == value:
         print(item["id"])
         sys.exit(0)
 sys.exit(1)
@@ -75,7 +79,7 @@ sys.exit(1)
 # script against an already seeded database. Seed records have no reconcile key
 # (agents may lack client_id, display names are not unique), so seed only once.
 # Run `just compose-clean` to drop the database and seed again.
-if lookup_id_by_field "services" "client_id" "weather-api-client" >/dev/null 2>&1; then
+if lookup_id_by_field "services" "credential.client_id" "weather-api-client" >/dev/null 2>&1; then
 	echo -e "${YELLOW}✓ Development data already present; skipping seed${NC}"
 	exit 0
 fi
@@ -125,8 +129,7 @@ SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
 	-d "{
     \"display_name\": \"Mock OAuth2 Service (Dev)\",
     \"icon_svg\": \"<svg fill=\\\"#ff6900\\\" viewBox=\\\"0 0 24 24\\\" xmlns=\\\"http://www.w3.org/2000/svg\\\"><path d=\\\"m5.27 24c-.88 0-1.36-.2-1.62-.36-.36-.21-1.02-.75-1.62-2.33a27.06 27.06 0 0 1 -1.54-9.31c.02-3.66.59-6.76 1.54-9.3.6-1.6 1.26-2.14 1.62-2.35.26-.14.74-.35 1.62-.35.33 0 .72.03 1.18.1a26.1 26.1 0 0 1 8.7 3.3h.01a26.4 26.4 0 0 1 7.16 6.01c1.06 1.32 1.19 2.17 1.19 2.59s-.13 1.27-1.19 2.59a26.4 26.4 0 0 1 -7.16 6h-.01a26.03 26.03 0 0 1 -8.7 3.3c-.46.08-.85.11-1.18.11z\\\"/></svg>\",
-    \"client_id\": \"mock-oauth2-client-dev\",
-    \"client_secret\": \"mock-oauth2-secret-12345\",
+    \"credential\": {\"client_id\": \"mock-oauth2-client-dev\", \"client_secret\": \"mock-oauth2-secret-12345\"},
     \"issuer_uri\": \"http://localhost:9000\",
     \"discovery\": {\"enable_discovery\": false},
     \"endpoints\": {
@@ -149,7 +152,7 @@ if [ "$HTTP_CODE" = "201" ]; then
 	MOCK_SERVICE_ID=$(echo "$RESPONSE_BODY" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
 	echo -e "${GREEN}✓ Mock OAuth2 service registered (ID: $MOCK_SERVICE_ID)${NC}"
 elif [ "$HTTP_CODE" = "409" ]; then
-	MOCK_SERVICE_ID=$(lookup_id_by_field "services" "client_id" "mock-oauth2-client-dev")
+	MOCK_SERVICE_ID=$(lookup_id_by_field "services" "credential.client_id" "mock-oauth2-client-dev")
 	echo -e "${YELLOW}✓ Mock OAuth2 service already exists (ID: $MOCK_SERVICE_ID)${NC}"
 else
 	echo -e "${RED}✗ Failed to register Mock OAuth2 service${NC}"
@@ -174,8 +177,7 @@ SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
 	-w "\n%{http_code}" \
 	-d '{
     "display_name": "Weather API",
-    "client_id": "weather-api-client",
-    "client_secret": "weather-secret-12345",
+    "credential": {"client_id": "weather-api-client", "client_secret": "weather-secret-12345"},
     "issuer_uri": "https://auth.weather-api.example.com",
     "discovery": {"enable_discovery": false},
     "endpoints": {
@@ -196,7 +198,7 @@ if [ "$HTTP_CODE" = "201" ]; then
 	WEATHER_SERVICE_ID=$(echo "$RESPONSE_BODY" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
 	echo -e "${GREEN}✓ Weather API service created (ID: $WEATHER_SERVICE_ID)${NC}"
 elif [ "$HTTP_CODE" = "409" ]; then
-	WEATHER_SERVICE_ID=$(lookup_id_by_field "services" "client_id" "weather-api-client")
+	WEATHER_SERVICE_ID=$(lookup_id_by_field "services" "credential.client_id" "weather-api-client")
 	echo -e "${YELLOW}✓ Weather API service already exists (ID: $WEATHER_SERVICE_ID)${NC}"
 else
 	echo -e "${RED}✗ Failed to create Weather API service${NC}"
@@ -213,8 +215,7 @@ SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
 	-w "\n%{http_code}" \
 	-d '{
     "display_name": "Calendar API",
-    "client_id": "calendar-api-client",
-    "client_secret": "calendar-secret-67890",
+    "credential": {"client_id": "calendar-api-client", "client_secret": "calendar-secret-67890"},
     "issuer_uri": "https://auth.calendar-api.example.com",
     "discovery": {"enable_discovery": false},
     "endpoints": {
@@ -235,7 +236,7 @@ if [ "$HTTP_CODE" = "201" ]; then
 	CALENDAR_SERVICE_ID=$(echo "$RESPONSE_BODY" | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
 	echo -e "${GREEN}✓ Calendar API service created (ID: $CALENDAR_SERVICE_ID)${NC}"
 elif [ "$HTTP_CODE" = "409" ]; then
-	CALENDAR_SERVICE_ID=$(lookup_id_by_field "services" "client_id" "calendar-api-client")
+	CALENDAR_SERVICE_ID=$(lookup_id_by_field "services" "credential.client_id" "calendar-api-client")
 	echo -e "${YELLOW}✓ Calendar API service already exists (ID: $CALENDAR_SERVICE_ID)${NC}"
 else
 	echo -e "${RED}✗ Failed to create Calendar API service${NC}"
@@ -252,8 +253,7 @@ SERVICE_RESPONSE=$(curl -s -X POST "${ADMIN_API}/services" \
 	-w "\n%{http_code}" \
 	-d '{
     "display_name": "Email API",
-    "client_id": "email-api-client",
-    "client_secret": "email-secret-abcde",
+    "credential": {"client_id": "email-api-client", "client_secret": "email-secret-abcde"},
     "issuer_uri": "https://auth.email-api.example.com",
     "discovery": {"enable_discovery": false},
     "endpoints": {

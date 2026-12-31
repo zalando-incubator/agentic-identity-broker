@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -100,6 +102,18 @@ func credentialAPIServiceRequest(journey *helpers.OAuth2CredentialJourney, sourc
 	return fixtures.CredentialServiceRequest("api-source", journey.Upstream.URL(), source)
 }
 
+func credentialAPIReplace(t *testing.T, journey *helpers.OAuth2CredentialJourney, path string, credential map[string]any, etag string, status int) (*http.Response, map[string]any) {
+	t.Helper()
+	return credentialAPIObject(t, journey, http.MethodPut, path+"/credential", credential, map[string]string{"If-Match": etag}, status)
+}
+
+func credentialAPIBlock(t *testing.T, service map[string]any) map[string]any {
+	t.Helper()
+	credential, err := helpers.ServiceCredential(service)
+	require.NoError(t, err)
+	return credential
+}
+
 func credentialSchemaValue(t *testing.T, value any) any {
 	t.Helper()
 	encoded, err := json.Marshal(value)
@@ -146,7 +160,7 @@ func credentialAPISchemas(t *testing.T) map[string]*jsonschema.Schema {
 	const location = "https://broker.test/admin-contract.json"
 	require.NoError(t, compiler.AddResource(location, root))
 	schemas := make(map[string]*jsonschema.Schema)
-	for _, name := range []string{"ServiceCreateRequest", "ServiceUpdateRequest", "Service"} {
+	for _, name := range []string{"ServiceCreateRequest", "ServiceUpdateRequest", "ServiceCredentialWriteRequest", "ServiceCredentialMetadata", "Service"} {
 		schema, err := compiler.Compile(location + "#/components/schemas/" + name)
 		require.NoError(t, err)
 		schemas[name] = schema
@@ -156,8 +170,9 @@ func credentialAPISchemas(t *testing.T) map[string]*jsonschema.Schema {
 
 func assertCredentialAPIService(t *testing.T, schemas map[string]*jsonschema.Schema, body map[string]any, source string, binding map[string]string) {
 	t.Helper()
-	require.NoError(t, schemas["Service"].Validate(body), "actual HTTP representation must satisfy Admin API 2.0.0")
-	assert.Equal(t, source, body["credential_source"])
+	require.NoError(t, schemas["Service"].Validate(body), "actual HTTP representation must satisfy the Admin API contract")
+	credential := credentialAPIBlock(t, body)
+	assert.Equal(t, source, credential["credential_source"])
 	for _, field := range []string{"client_id_file", "client_secret_file", "credential_files", "credential_source_transitioned"} {
 		assert.NotContains(t, body, field)
 	}
@@ -167,19 +182,13 @@ func assertCredentialAPIService(t *testing.T, schemas map[string]*jsonschema.Sch
 		assert.NotContains(t, string(encoded), forbidden)
 	}
 	if source == "filesystem" {
-		assert.NotContains(t, body, "client_id")
-		assert.NotContains(t, body, "client_secret")
+		assert.NotContains(t, credential, "client_id")
+		assert.Equal(t, false, credential["secret_stored"])
 		assert.NotContains(t, string(encoded), fixtures.CredentialClientID)
-		assert.NotContains(t, string(encoded), "REDACTED", "filesystem mode must not invent a stored secret")
-	} else {
-		assert.IsType(t, "", body["client_id"])
-		assert.NotEmpty(t, body["client_id"])
-		if body["token_endpoint_auth_method"] == nil {
-			assert.Equal(t, "REDACTED", body["client_secret"])
-		} else {
-			assert.NotContains(t, body, "client_secret")
-		}
+		return
 	}
+	assert.NotEmpty(t, credential["client_id"])
+	assert.Equal(t, credential["token_endpoint_auth_method"] == nil, credential["secret_stored"])
 }
 
 func TestServiceCredentialSourceAPIAllCRUDRepresentations(t *testing.T) {
@@ -191,7 +200,7 @@ func TestServiceCredentialSourceAPIAllCRUDRepresentations(t *testing.T) {
 			request := credentialAPIServiceRequest(journey, source)
 			switch mode {
 			case "default-stored":
-				delete(request, "credential_source")
+				delete(request["credential"].(map[string]any), "credential_source")
 			case "filesystem", "filesystem-github":
 				source = "filesystem"
 				request = credentialAPIServiceRequest(journey, source)
@@ -199,14 +208,14 @@ func TestServiceCredentialSourceAPIAllCRUDRepresentations(t *testing.T) {
 					request["oauth2_flavor"] = "github"
 				}
 			case "public-stored":
-				request["token_endpoint_auth_method"] = "none"
-				request["client_secret"] = nil
+				request["credential"].(map[string]any)["token_endpoint_auth_method"] = "none"
+				delete(request["credential"].(map[string]any), "client_secret")
 			}
 			require.NoError(t, schemas["ServiceCreateRequest"].Validate(credentialSchemaValue(t, request)))
 			_, created := credentialAPIObject(t, journey, http.MethodPost, "/api/services", request, nil, http.StatusCreated)
 			assertCredentialAPIService(t, schemas, created, source, binding)
 			if source == "stored" {
-				assert.Equal(t, fixtures.CredentialClientID, created["client_id"])
+				assert.Equal(t, fixtures.CredentialClientID, credentialAPIBlock(t, created)["client_id"])
 			}
 			serviceID := created["id"].(string)
 			path := "/api/services/" + serviceID
@@ -217,8 +226,12 @@ func TestServiceCredentialSourceAPIAllCRUDRepresentations(t *testing.T) {
 			_, byCanonicalID := credentialAPIObject(t, journey, http.MethodGet, "/api/services/api-source", nil, nil, http.StatusOK)
 			assert.Equal(t, read, byCanonicalID)
 
-			// Source and canonical-ID omissions are documented exceptions, not PATCH.
-			delete(request, "credential_source")
+			credentialResponse, credential := credentialAPIObject(t, journey, http.MethodGet, path+"/credential", nil, nil, http.StatusOK)
+			require.NoError(t, schemas["ServiceCredentialMetadata"].Validate(credential))
+			assert.Equal(t, credentialAPIBlock(t, read), credential)
+			assert.Equal(t, response.Header.Get("ETag"), credentialResponse.Header.Get("ETag"))
+
+			delete(request, "credential")
 			delete(request, "canonical_id")
 			delete(request, "protected_resources")
 			request["display_name"] = "Replacement metadata"
@@ -226,8 +239,9 @@ func TestServiceCredentialSourceAPIAllCRUDRepresentations(t *testing.T) {
 			_, updated := credentialAPIObject(t, journey, http.MethodPut, path, request, nil, http.StatusOK)
 			assertCredentialAPIService(t, schemas, updated, source, binding)
 			if source == "stored" {
-				assert.Equal(t, fixtures.CredentialClientID, updated["client_id"])
+				assert.Equal(t, fixtures.CredentialClientID, credentialAPIBlock(t, updated)["client_id"])
 			}
+			assert.Equal(t, credential, updated["credential"], "a configuration write keeps the credential")
 			assert.Equal(t, "api-source", updated["canonical_id"])
 			assert.Equal(t, "Replacement metadata", updated["display_name"])
 			assert.Equal(t, created["created_at"], updated["created_at"])
@@ -256,193 +270,198 @@ func TestServiceCredentialSourceAPIRejectsInvalidRequestsWithoutMutation(t *test
 		field  string
 		value  any
 		omit   bool
+		// prose marks a rule across members, or a format, that the schema only describes.
+		prose bool
 	}
-	cases := []invalidCase{}
-	for _, value := range []any{nil, "", "Filesystem", " filesystem", "unknown", 1, true, []any{"filesystem"}, map[string]any{"source": "filesystem"}} {
-		encoded, err := json.Marshal(value)
-		require.NoError(t, err)
-		cases = append(cases, invalidCase{name: "selector=" + string(encoded), source: "stored", field: "credential_source", value: value})
+	prose := func(cases []invalidCase) []invalidCase {
+		for i := range cases {
+			cases[i].prose = true
+		}
+		return cases
 	}
+	shared := []invalidCase{}
+	add := func(cases []invalidCase, prefix, source, field string, values ...any) []invalidCase {
+		for _, value := range values {
+			encoded, err := json.Marshal(value)
+			require.NoError(t, err)
+			cases = append(cases, invalidCase{name: prefix + field + "=" + string(encoded), source: source, field: field, value: value})
+		}
+		return cases
+	}
+	shared = add(shared, "", "stored", "credential_source", nil, "", "Filesystem", " filesystem", "unknown", 1, true, []any{"filesystem"}, map[string]any{"source": "filesystem"})
 	for _, field := range []string{"client_id", "client_secret"} {
-		for _, value := range []any{nil, "", "inline-synthetic-value", 1, true, []any{}, map[string]any{}} {
-			encoded, err := json.Marshal(value)
-			require.NoError(t, err)
-			cases = append(cases, invalidCase{name: "filesystem/" + field + "=" + string(encoded), source: "filesystem", field: field, value: value})
-		}
-		for _, value := range []any{nil, "", 1, true, []any{}, map[string]any{}} {
-			encoded, err := json.Marshal(value)
-			require.NoError(t, err)
-			cases = append(cases, invalidCase{name: "stored/" + field + "=" + string(encoded), source: "stored", field: field, value: value})
-		}
-		cases = append(cases, invalidCase{name: "stored/omit-" + field, source: "stored", field: field, omit: true})
+		shared = add(shared, "filesystem/", "filesystem", field, nil, "", "inline-synthetic-value", 1, true, []any{}, map[string]any{})
+		shared = add(shared, "stored/", "stored", field, nil, "", 1, true, []any{}, map[string]any{})
+		shared = append(shared, invalidCase{name: "stored/omit-" + field, source: "stored", field: field, omit: true, prose: field == "client_id"})
 	}
-	for _, value := range []any{nil, "", " ", "invalid/slash", strings.Repeat("x", 129), "00000000-0000-0000-0000-000000000001", 1, true, []any{}, map[string]any{}} {
-		encoded, err := json.Marshal(value)
-		require.NoError(t, err)
-		cases = append(cases, invalidCase{name: "filesystem/canonical=" + string(encoded), source: "filesystem", field: "canonical_id", value: value})
-	}
-	for _, value := range []any{"none", "private_key_jwt"} {
-		cases = append(cases, invalidCase{name: "excluded/" + value.(string), source: "filesystem", field: "token_endpoint_auth_method", value: value})
-	}
-	cases = append(cases, invalidCase{name: "excluded/google", source: "filesystem", field: "oauth2_flavor", value: "google"})
+	shared = add(shared, "excluded/", "filesystem", "token_endpoint_auth_method", "none", "private_key_jwt")
+	shared = add(shared, "excluded/", "filesystem", "client_registration", "cimd")
 	for _, field := range []string{"client_id_file", "client_secret_file", "credential_files", "credential_source_transitioned"} {
-		for _, value := range []any{nil, "", "/administrator-controlled/path", map[string]any{"api-source": "/path"}, true} {
-			encoded, err := json.Marshal(value)
-			require.NoError(t, err)
-			cases = append(cases, invalidCase{name: "configuration-boundary/" + field + "=" + string(encoded), source: "stored", field: field, value: value})
+		shared = add(shared, "configuration-boundary/", "stored", field, nil, "", "/administrator-controlled/path", map[string]any{"api-source": "/path"}, true)
+	}
+	malformed := []any{"", " ", "invalid/slash", strings.Repeat("x", 129)}
+	wrongTypes := []any{1, true, []any{}, map[string]any{}}
+	const uuidForm = "00000000-0000-0000-0000-000000000001"
+	filesystemOnly := prose(add(nil, "excluded/", "filesystem", "oauth2_flavor", "google"))
+	filesystemOnly = append(filesystemOnly, prose(add(nil, "filesystem/", "filesystem", "canonical_id", uuidForm))...)
+	filesystemOnly = add(filesystemOnly, "filesystem/", "filesystem", "canonical_id", wrongTypes...)
+	// Null means absence at create, which a filesystem service does not permit.
+	createOnly := append(slices.Clone(filesystemOnly), prose(add(nil, "filesystem/", "filesystem", "canonical_id", nil))...)
+	createOnly = add(createOnly, "filesystem/", "filesystem", "canonical_id", malformed...)
+	writeOnly := append(slices.Clone(filesystemOnly), prose(add(nil, "filesystem/", "filesystem", "canonical_id", malformed...))...)
+	writeOnly = append(writeOnly, invalidCase{name: "omit-credential_source", source: "stored", field: "credential_source", omit: true})
+
+	set := func(object map[string]any, test invalidCase) {
+		if test.omit {
+			delete(object, test.field)
+		} else {
+			object[test.field] = test.value
 		}
 	}
-
-	for _, method := range []string{http.MethodPost, http.MethodPut} {
-		t.Run(method, func(t *testing.T) {
+	for _, target := range []string{"create", "credential write"} {
+		t.Run(target, func(t *testing.T) {
 			journey, _ := newCredentialAPIJourney(t)
 			_, created := credentialAPIObject(t, journey, http.MethodPost, "/api/services", credentialAPIServiceRequest(journey, "stored"), nil, http.StatusCreated)
 			path := "/api/services/" + created["id"].(string)
 			beforeResponse, before := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
 			beforeETag := beforeResponse.Header.Get("ETag")
-			for _, test := range cases {
-				if method == http.MethodPut && test.source == "stored" && test.field == "client_secret" && (test.omit || test.value == nil || test.value == "") {
-					continue
-				}
-				t.Run(test.name, func(t *testing.T) {
-					request := credentialAPIServiceRequest(journey, test.source)
+			reject := func(t *testing.T, test invalidCase, configuration bool) {
+				request := credentialAPIServiceRequest(journey, test.source)
+				credential := request["credential"].(map[string]any)
+				if target == "create" {
 					delete(request, "protected_resources")
 					request["display_name"] = "Must never be committed"
-					if method == http.MethodPost {
-						request["canonical_id"] = "rejected-source"
-					}
-					if test.omit {
-						delete(request, test.field)
+					request["canonical_id"] = "rejected-source"
+					if configuration {
+						set(request, test)
 					} else {
-						request[test.field] = test.value
+						set(credential, test)
 					}
-					schema := "ServiceCreateRequest"
-					target := "/api/services"
-					if method == http.MethodPut {
-						schema = "ServiceUpdateRequest"
-						target = path
-					}
-					require.Error(t, schemas[schema].Validate(credentialSchemaValue(t, request)), "the approved schema must reject this exact request")
-					credentialAPIObject(t, journey, method, target, request, nil, http.StatusBadRequest)
-					afterResponse, after := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
-					assert.Equal(t, before, after, "invalid source input cannot mutate any service metadata or credential")
-					assert.Equal(t, beforeETag, afterResponse.Header.Get("ETag"))
-					response, listed := credentialAPIRequest(t, journey, http.MethodGet, "/api/services", nil, nil)
-					require.Equal(t, http.StatusOK, response.StatusCode)
-					assert.Equal(t, []any{before}, listed, "rejected registration must not leave a service")
-					assert.Empty(t, journey.Upstream.GetTokenRequests())
-					assert.Zero(t, journey.Upstream.GetAuthorizationRequestCount())
-				})
+					assert.Equal(t, test.prose, schemas["ServiceCreateRequest"].Validate(credentialSchemaValue(t, request)) == nil, "the schema must reject this request unless only its description states the rule")
+					credentialAPIObject(t, journey, http.MethodPost, "/api/services", request, nil, http.StatusBadRequest)
+				} else {
+					set(credential, test)
+					assert.Equal(t, test.prose, schemas["ServiceCredentialWriteRequest"].Validate(credentialSchemaValue(t, credential)) == nil, "the schema must reject this request unless only its description states the rule")
+					credentialAPIReplace(t, journey, path, credential, beforeETag, http.StatusBadRequest)
+				}
+				afterResponse, after := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
+				assert.Equal(t, before, after, "invalid source input cannot mutate any service metadata or credential")
+				assert.Equal(t, beforeETag, afterResponse.Header.Get("ETag"))
+				response, listed := credentialAPIRequest(t, journey, http.MethodGet, "/api/services", nil, nil)
+				require.Equal(t, http.StatusOK, response.StatusCode)
+				assert.Equal(t, []any{before}, listed, "rejected registration must not leave a service")
+				assert.Empty(t, journey.Upstream.GetTokenRequests())
+				assert.Zero(t, journey.Upstream.GetAuthorizationRequestCount())
+			}
+			for _, test := range shared {
+				t.Run(test.name, func(t *testing.T) { reject(t, test, false) })
+			}
+			specific, configuration := writeOnly, false
+			if target == "create" {
+				specific, configuration = createOnly, true
+			}
+			for _, test := range specific {
+				t.Run(test.name, func(t *testing.T) { reject(t, test, configuration) })
 			}
 		})
 	}
 }
 
-func TestServiceCredentialSourceAPIRetainsStoredSecretOnPUT(t *testing.T) {
+func TestServiceCredentialSourceAPIConfigurationWriteKeepsStoredCredential(t *testing.T) {
 	schemas := credentialAPISchemas(t)
 	schema := schemas["ServiceUpdateRequest"]
 	journey, binding := newCredentialAPIJourney(t)
 	_, created := credentialAPIObject(t, journey, http.MethodPost, "/api/services", credentialAPIServiceRequest(journey, "stored"), nil, http.StatusCreated)
 	path := "/api/services/" + created["id"].(string)
-	for _, mode := range []string{"explicit", "omitted"} {
-		for _, form := range []string{"omitted", "null", "empty"} {
-			t.Run(mode+"/"+form, func(t *testing.T) {
-				request := credentialAPIServiceRequest(journey, "stored")
-				delete(request, "protected_resources")
-				if mode == "omitted" {
-					delete(request, "credential_source")
-				}
-				switch form {
-				case "omitted":
-					delete(request, "client_secret")
-				case "null":
-					request["client_secret"] = nil
-				case "empty":
-					request["client_secret"] = ""
-				}
-				request["display_name"] = mode + " " + form
-				require.NoError(t, schema.Validate(credentialSchemaValue(t, request)))
-				_, updated := credentialAPIObject(t, journey, http.MethodPut, path, request, nil, http.StatusOK)
-				assertCredentialAPIService(t, schemas, updated, "stored", binding)
-				assert.Equal(t, request["display_name"], updated["display_name"])
-			})
-		}
+	configuration := func() map[string]any {
+		request := credentialAPIServiceRequest(journey, "stored")
+		delete(request, "protected_resources")
+		delete(request, "credential")
+		return request
 	}
+	for _, form := range []string{"omitted", "echoed"} {
+		t.Run(form, func(t *testing.T) {
+			request := configuration()
+			if form == "echoed" {
+				request["credential"] = created["credential"]
+			}
+			request["display_name"] = "Credential " + form
+			require.NoError(t, schema.Validate(credentialSchemaValue(t, request)))
+			_, updated := credentialAPIObject(t, journey, http.MethodPut, path, request, nil, http.StatusOK)
+			assertCredentialAPIService(t, schemas, updated, "stored", binding)
+			assert.Equal(t, request["display_name"], updated["display_name"])
+			assert.Equal(t, created["credential"], updated["credential"])
+		})
+	}
+
 	beforeResponse, before := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
 	beforeETag := beforeResponse.Header.Get("ETag")
-	t.Run("changed token_endpoint with protected_resources without If-Match returns 400", func(t *testing.T) {
-		request := credentialAPIServiceRequest(journey, "stored")
-		delete(request, "client_secret")
-		request["endpoints"].(map[string]any)["token_endpoint"] = journey.Upstream.URL() + "/oauth/other-token"
-		require.NoError(t, schema.Validate(credentialSchemaValue(t, request)))
-		_, errBody := credentialAPIObject(t, journey, http.MethodPut, path, request, nil, http.StatusBadRequest)
-		assert.Equal(t, "validation failed", errBody["error"])
-		assert.Equal(t, "client_secret is required when client_id, issuer_uri, or token_endpoint changes", errBody["message"])
+	refuse := func(t *testing.T, request map[string]any, status int) map[string]any {
+		t.Helper()
+		_, refusal := credentialAPIObject(t, journey, http.MethodPut, path, request, nil, status)
 		afterResponse, after := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
 		assert.Equal(t, before, after)
 		assert.Equal(t, beforeETag, afterResponse.Header.Get("ETag"))
+		return refusal
+	}
+	for _, member := range []string{"client_secret", "client_id", "credential_source", "client_registration", "token_endpoint_auth_method"} {
+		for _, value := range []any{nil, "", "inline-synthetic-value"} {
+			encoded, err := json.Marshal(value)
+			require.NoError(t, err)
+			t.Run("refuses/"+member+"="+string(encoded), func(t *testing.T) {
+				request := configuration()
+				request[member] = value
+				require.Error(t, schema.Validate(credentialSchemaValue(t, request)))
+				refuse(t, request, http.StatusBadRequest)
+			})
+		}
+	}
+	t.Run("changed token_endpoint with protected_resources without If-Match returns 428", func(t *testing.T) {
+		request := configuration()
+		request["protected_resources"] = []string{journey.Upstream.URL() + "/resource"}
+		request["endpoints"].(map[string]any)["token_endpoint"] = journey.Upstream.URL() + "/oauth/other-token"
+		require.NoError(t, schema.Validate(credentialSchemaValue(t, request)))
+		refuse(t, request, http.StatusPreconditionRequired)
 	})
 	for _, tc := range []struct {
 		name   string
 		mutate func(map[string]any)
 	}{
-		{name: "google flavor", mutate: func(req map[string]any) {
-			req["oauth2_flavor"] = "google"
+		{"token endpoint", func(request map[string]any) {
+			request["endpoints"].(map[string]any)["token_endpoint"] = journey.Upstream.URL() + "/oauth/other-token"
 		}},
-		{name: "cimd registration", mutate: func(req map[string]any) {
-			req["client_registration"] = "cimd"
+		{"google flavor", func(request map[string]any) { request["oauth2_flavor"] = "google" }},
+		{"cimd registration", func(request map[string]any) {
+			request["credential"] = map[string]any{"client_registration": "cimd"}
 		}},
-		{name: "private_key_jwt auth method", mutate: func(req map[string]any) {
-			req["token_endpoint_auth_method"] = "private_key_jwt"
+		{"private_key_jwt auth method", func(request map[string]any) {
+			request["credential"] = map[string]any{"token_endpoint_auth_method": "private_key_jwt"}
 		}},
-		{name: "protected-resource discovery", mutate: func(req map[string]any) {
-			req["discovery"] = map[string]any{
-				"enable_discovery": true,
-				"resource_url":     "https://mcp.example.test/resource",
-			}
+		{"protected-resource discovery", func(request map[string]any) {
+			delete(request, "endpoints")
+			request["discovery"] = map[string]any{"enable_discovery": true, "resource_url": "https://mcp.example.test/resource"}
 		}},
 	} {
-		for _, mode := range []string{"explicit", "omitted"} {
-			for _, form := range []string{"omitted", "null", "empty"} {
-				t.Run("rejects/"+tc.name+"/"+mode+"/"+form, func(t *testing.T) {
-					request := credentialAPIServiceRequest(journey, "stored")
-					delete(request, "protected_resources")
-					if mode == "omitted" {
-						delete(request, "credential_source")
-					}
-					switch form {
-					case "omitted":
-						delete(request, "client_secret")
-					case "null":
-						request["client_secret"] = nil
-					case "empty":
-						request["client_secret"] = ""
-					}
-					tc.mutate(request)
-					require.Error(t, schema.Validate(credentialSchemaValue(t, request)))
-					credentialAPIObject(t, journey, http.MethodPut, path, request, nil, http.StatusBadRequest)
-					afterResponse, after := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
-					assert.Equal(t, before, after)
-					assert.Equal(t, beforeETag, afterResponse.Header.Get("ETag"))
-				})
-			}
-		}
+		t.Run("conflict/"+tc.name, func(t *testing.T) {
+			request := configuration()
+			tc.mutate(request)
+			refusal := refuse(t, request, http.StatusConflict)
+			assert.Equal(t, "conflict", refusal["error"])
+		})
 	}
 }
 
 func TestServiceCredentialSourceAPIMissingFilesystemCanonicalIDOnCreate(t *testing.T) {
 	journey, _ := newCredentialAPIJourney(t)
-	schemas := credentialAPISchemas(t)
 	request := credentialAPIServiceRequest(journey, "filesystem")
 	delete(request, "canonical_id")
-	require.Error(t, schemas["ServiceCreateRequest"].Validate(credentialSchemaValue(t, request)))
 	credentialAPIObject(t, journey, http.MethodPost, "/api/services", request, nil, http.StatusBadRequest)
 	response, result := credentialAPIRequest(t, journey, http.MethodGet, "/api/services", nil, nil)
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	assert.Empty(t, result)
 }
 
-func TestServiceCredentialSourceAPIOmittedFilesystemSelectorStillRejectsInlinePresence(t *testing.T) {
+func TestServiceCredentialSourceAPIFilesystemConfigurationRejectsInlinePresence(t *testing.T) {
 	journey, binding := newCredentialAPIJourney(t)
 	schemas := credentialAPISchemas(t)
 	_, created := credentialAPIObject(t, journey, http.MethodPost, "/api/services", credentialAPIServiceRequest(journey, "filesystem"), nil, http.StatusCreated)
@@ -451,7 +470,7 @@ func TestServiceCredentialSourceAPIOmittedFilesystemSelectorStillRejectsInlinePr
 	for _, field := range []string{"client_id", "client_secret"} {
 		for _, value := range []any{nil, "", "inline-synthetic-value"} {
 			request := credentialAPIServiceRequest(journey, "filesystem")
-			delete(request, "credential_source")
+			delete(request, "credential")
 			delete(request, "protected_resources")
 			request[field] = value
 			credentialAPIObject(t, journey, http.MethodPut, path, request, nil, http.StatusBadRequest)
@@ -463,7 +482,7 @@ func TestServiceCredentialSourceAPIOmittedFilesystemSelectorStillRejectsInlinePr
 	}
 }
 
-func TestServiceCredentialSourceAPITransitionsPreservePUTAndETagContracts(t *testing.T) {
+func TestServiceCredentialSourceAPITransitionsPreserveConfigurationAndETagContracts(t *testing.T) {
 	journey, binding := newCredentialAPIJourney(t)
 	schemas := credentialAPISchemas(t)
 	require.NoError(t, os.Remove(binding["client_id_file"]))
@@ -472,54 +491,61 @@ func TestServiceCredentialSourceAPITransitionsPreservePUTAndETagContracts(t *tes
 	path := "/api/services/" + created["id"].(string)
 	beforeResponse, before := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
 	originalETag := beforeResponse.Header.Get("ETag")
+	configurationOf := func(service map[string]any) map[string]any {
+		configuration := maps.Clone(service)
+		delete(configuration, "credential")
+		delete(configuration, "updated_at")
+		return configuration
+	}
+	replace := func(credential map[string]any, etag string) (string, map[string]any) {
+		t.Helper()
+		require.NoError(t, schemas["ServiceCredentialWriteRequest"].Validate(credentialSchemaValue(t, credential)))
+		response, metadata := credentialAPIReplace(t, journey, path, credential, etag, http.StatusOK)
+		require.NoError(t, schemas["ServiceCredentialMetadata"].Validate(metadata))
+		readResponse, read := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
+		assert.Equal(t, metadata, read["credential"])
+		assert.Equal(t, response.Header.Get("ETag"), readResponse.Header.Get("ETag"))
+		assert.NotEqual(t, etag, response.Header.Get("ETag"))
+		return response.Header.Get("ETag"), read
+	}
 
-	filesystem := credentialAPIServiceRequest(journey, "filesystem")
-	filesystem["protected_resources"] = []string{journey.Upstream.URL() + "/replacement-resource"}
-	require.NoError(t, schemas["ServiceUpdateRequest"].Validate(credentialSchemaValue(t, filesystem)))
-	credentialAPIObject(t, journey, http.MethodPut, path, filesystem, nil, http.StatusPreconditionRequired)
-	credentialAPIObject(t, journey, http.MethodPut, path, filesystem, map[string]string{"If-Match": `"999999"`}, http.StatusPreconditionFailed)
+	filesystem := map[string]any{"credential_source": "filesystem"}
+	credentialAPIObject(t, journey, http.MethodPut, path+"/credential", filesystem, nil, http.StatusPreconditionRequired)
+	credentialAPIReplace(t, journey, path, filesystem, `"999999"`, http.StatusPreconditionFailed)
 	afterResponse, unchanged := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
 	assert.Equal(t, before, unchanged)
 	assert.Equal(t, originalETag, afterResponse.Header.Get("ETag"))
-	_, transitioned := credentialAPIObject(t, journey, http.MethodPut, path, filesystem, map[string]string{"If-Match": originalETag}, http.StatusOK)
+	_, transitioned := replace(filesystem, originalETag)
 	assertCredentialAPIService(t, schemas, transitioned, "filesystem", binding)
-	assert.Equal(t, before["created_at"], transitioned["created_at"])
-	assert.Equal(t, []any{journey.Upstream.URL() + "/replacement-resource"}, transitioned["protected_resources"])
-	response, transitionedRead := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
-	assert.Equal(t, transitioned, transitionedRead)
-	assert.NotEqual(t, originalETag, response.Header.Get("ETag"))
+	assert.Equal(t, configurationOf(before), configurationOf(transitioned))
 
-	metadata := credentialAPIServiceRequest(journey, "filesystem")
-	delete(metadata, "credential_source")
-	delete(metadata, "canonical_id")
-	delete(metadata, "protected_resources")
-	metadata["display_name"] = "Filesystem metadata replacement"
-	_, preserved := credentialAPIObject(t, journey, http.MethodPut, path, metadata, nil, http.StatusOK)
+	configuration := credentialAPIServiceRequest(journey, "filesystem")
+	delete(configuration, "credential")
+	delete(configuration, "canonical_id")
+	delete(configuration, "protected_resources")
+	configuration["display_name"] = "Filesystem metadata replacement"
+	preservedResponse, preserved := credentialAPIObject(t, journey, http.MethodPut, path, configuration, nil, http.StatusOK)
+	preservedETag := preservedResponse.Header.Get("ETag")
 	assertCredentialAPIService(t, schemas, preserved, "filesystem", binding)
 	assert.Equal(t, transitioned["canonical_id"], preserved["canonical_id"])
 	assert.Equal(t, transitioned["protected_resources"], preserved["protected_resources"])
+	assert.Equal(t, transitioned["credential"], preserved["credential"])
 
-	stored := credentialAPIServiceRequest(journey, "stored")
-	delete(stored, "protected_resources")
 	const reverseClientID = "explicit-reverse-client"
 	const reverseSecret = "explicit-reverse-secret"
-	stored["client_id"] = reverseClientID
-	stored["client_secret"] = reverseSecret
+	stored := map[string]any{"credential_source": "stored", "client_id": reverseClientID, "client_secret": reverseSecret}
 	for _, field := range []string{"client_id", "client_secret"} {
-		invalid := credentialAPIServiceRequest(journey, "stored")
-		delete(invalid, "protected_resources")
+		invalid := maps.Clone(stored)
 		delete(invalid, field)
-		credentialAPIObject(t, journey, http.MethodPut, path, invalid, nil, http.StatusBadRequest)
+		credentialAPIReplace(t, journey, path, invalid, preservedETag, http.StatusBadRequest)
 		_, current := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
 		assert.Equal(t, preserved, current)
 	}
-	_, reversed := credentialAPIObject(t, journey, http.MethodPut, path, stored, nil, http.StatusOK)
+	_, reversed := replace(stored, preservedETag)
 	assertCredentialAPIService(t, schemas, reversed, "stored", binding)
-	assert.Equal(t, reverseClientID, reversed["client_id"], "reverse transitions use supplied credentials, never current file contents")
-	assert.Equal(t, transitioned["protected_resources"], reversed["protected_resources"])
-	assert.Equal(t, before["created_at"], reversed["created_at"])
-	filesystem["display_name"] = "Stale source and resources must not commit"
-	credentialAPIObject(t, journey, http.MethodPut, path, filesystem, map[string]string{"If-Match": originalETag}, http.StatusPreconditionFailed)
+	assert.Equal(t, reverseClientID, credentialAPIBlock(t, reversed)["client_id"], "reverse transitions use supplied credentials, never current file contents")
+	assert.Equal(t, configurationOf(preserved), configurationOf(reversed))
+	credentialAPIReplace(t, journey, path, filesystem, originalETag, http.StatusPreconditionFailed)
 	_, afterConflict := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
 	assert.Equal(t, reversed, afterConflict)
 	assert.Empty(t, journey.Upstream.GetTokenRequests())
@@ -553,27 +579,29 @@ func TestServiceCredentialSourceAPITransitionsPreservePUTAndETagContracts(t *tes
 	assert.Equal(t, reversed, afterAuthentication)
 }
 
-func TestServiceCredentialSourceAPISelectorOmissionDoesNotTurnPUTIntoPATCH(t *testing.T) {
+func TestServiceCredentialSourceAPIWritesReplaceCompletely(t *testing.T) {
 	journey, binding := newCredentialAPIJourney(t)
 	schemas := credentialAPISchemas(t)
 	public := credentialAPIServiceRequest(journey, "stored")
-	public["token_endpoint_auth_method"] = "none"
-	delete(public, "client_secret")
+	public["credential"] = map[string]any{"client_id": fixtures.CredentialClientID, "token_endpoint_auth_method": "none"}
 	public["authorization_params"] = map[string]string{"audience": "synthetic-audience"}
 	_, created := credentialAPIObject(t, journey, http.MethodPost, "/api/services", public, nil, http.StatusCreated)
 	path := "/api/services/" + created["id"].(string)
-	invalid := map[string]any{"display_name": "Not a PATCH"}
-	credentialAPIObject(t, journey, http.MethodPut, path, invalid, nil, http.StatusBadRequest)
-	_, unchanged := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
+	credentialAPIObject(t, journey, http.MethodPut, path, map[string]any{"display_name": "Not a PATCH"}, nil, http.StatusBadRequest)
+	unchangedResponse, unchanged := credentialAPIObject(t, journey, http.MethodGet, path, nil, nil, http.StatusOK)
 	assert.Equal(t, created, unchanged)
-	confidential := credentialAPIServiceRequest(journey, "stored")
-	delete(confidential, "credential_source")
-	delete(confidential, "protected_resources")
-	confidential["scopes"] = []any{}
-	_, updated := credentialAPIObject(t, journey, http.MethodPut, path, confidential, nil, http.StatusOK)
+
+	confidential := map[string]any{"credential_source": "stored", "client_id": fixtures.CredentialClientID, "client_secret": fixtures.CredentialClientSecret}
+	_, credential := credentialAPIReplace(t, journey, path, confidential, unchangedResponse.Header.Get("ETag"), http.StatusOK)
+	assert.Nil(t, credential["token_endpoint_auth_method"], "omitted authentication method means shared-secret, not preserve-public")
+
+	configuration := credentialAPIServiceRequest(journey, "stored")
+	delete(configuration, "credential")
+	delete(configuration, "protected_resources")
+	configuration["scopes"] = []any{}
+	_, updated := credentialAPIObject(t, journey, http.MethodPut, path, configuration, nil, http.StatusOK)
 	assertCredentialAPIService(t, schemas, updated, "stored", binding)
-	assert.Equal(t, fixtures.CredentialClientID, updated["client_id"])
-	assert.Nil(t, updated["token_endpoint_auth_method"], "omitted authentication method means shared-secret, not preserve-public")
+	assert.Equal(t, credential, updated["credential"])
 	assert.Empty(t, updated["scopes"], "ordinary fields retain full-replacement semantics")
 	assert.Equal(t, created["authorization_params"], updated["authorization_params"], "existing documented omission exceptions remain intact")
 }

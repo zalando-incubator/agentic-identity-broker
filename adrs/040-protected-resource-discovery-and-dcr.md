@@ -4,6 +4,7 @@
 **Date**: 2026-10-07
 **Acceptance**: The stakeholder accepted ADR 040 on 2026-10-19 in the PR #191 review. The stakeholder approved the API and implementation approach on 2026-10-07, including the optional broker-wide DCR client name and Helm mapping. On 2026-10-20, the stakeholder approved a 10-second discovery attempt deadline in place of 15 seconds.
 **Numbering**: The stakeholder approved this proposal when it was ADR 038. This branch renumbered it to ADR 040 on 2026-10-15 because main assigned ADR 038 to proactive token refresh. The decision did not change.
+**Superseded in part**: [20261223-153900-separate-credential-writes](20261223-153900-separate-credential-writes.md) moves the conversion of a discovery-backed service to a manual client from the full-replacement `PUT` to the credential write. Discovery, registration and refresh stay in force.
 
 ## Context
 

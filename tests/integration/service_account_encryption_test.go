@@ -53,6 +53,13 @@ func (r *serviceAccountEncryptionRepo) Get(_ context.Context, serviceID id.Servi
 	return r.account, nil
 }
 
+func (r *serviceAccountEncryptionRepo) Update(_ context.Context, account *model.ServiceAccount, _ *int64) error {
+	account.Version = r.account.Version + 1
+	saved := *account
+	r.account = &saved
+	return nil
+}
+
 func serviceAccountEncryptionProviders(t *testing.T) (*inMemoryProviderRepo, id.ServiceID, id.ServiceID) {
 	t.Helper()
 	providers := newInMemoryProviderRepo()
@@ -102,6 +109,31 @@ func TestServiceAccountCredentialIsBoundToItsService(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(plaintext), jwt)
 
+	_, err = encryption.Decrypt(ctx, ciphertext, domainencryption.NewServiceBranchKeySubject(other).EncryptionContext())
+	require.Error(t, err, "another service's context must not decrypt the credential")
+}
+
+// SR-001: a credential write encrypts under the owning service, as creation does.
+func TestReplacedServiceAccountCredentialIsBoundToItsService(t *testing.T) {
+	ctx := context.Background()
+	encryption, _, err := awsencryption.NewAWSEncryption("ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA=", "", 0, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	providers, owner, other := serviceAccountEncryptionProviders(t)
+	accounts := &serviceAccountEncryptionRepo{}
+	service := thirdparty.NewServiceAccountService(accounts, encryption, providers, thirdparty.NoServiceAccountLinks{}, time.Now, slog.New(slog.DiscardHandler))
+	created, err := service.Create(ctx, "ops-admin@example.com", owner, createRequest(signedServiceAccountJWT(t)))
+	require.NoError(t, err)
+	jwt := signedServiceAccountJWT(t)
+
+	_, err = service.ReplaceCredential(ctx, "ops-admin@example.com", owner, created.Account.ID,
+		model.ServiceAccountCredentialInput{Format: model.CredentialFormatSignedJWT, JWT: model.NewPlaintextSecret(jwt)}, created.Account.Version)
+	require.NoError(t, err)
+
+	ciphertext, err := accounts.account.Credential.GetCiphertext()
+	require.NoError(t, err)
+	plaintext, err := encryption.Decrypt(ctx, ciphertext, domainencryption.NewServiceBranchKeySubject(owner).EncryptionContext())
+	require.NoError(t, err)
+	assert.Contains(t, string(plaintext), jwt)
 	_, err = encryption.Decrypt(ctx, ciphertext, domainencryption.NewServiceBranchKeySubject(other).EncryptionContext())
 	require.Error(t, err, "another service's context must not decrypt the credential")
 }

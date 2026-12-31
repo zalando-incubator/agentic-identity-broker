@@ -96,7 +96,11 @@ func TestCredentialFilesRootCLIUnknownUnavailableBindingsHaveNoStartupSideEffect
 	require.Equal(t, http.StatusCreated, response.StatusCode)
 	serviceID, ok := body["id"].(string)
 	require.True(t, ok)
-	assert.Equal(t, "stored", body["credential_source"])
+	stored, err := helpers.ServiceCredential(body)
+	require.NoError(t, err)
+	assert.Equal(t, "stored", stored["credential_source"])
+	assert.Equal(t, fixtures.CredentialClientID, stored["client_id"])
+	assert.Equal(t, true, stored["secret_stored"])
 	credentialRootConnectAndRefresh(t, process, provider, serviceID, fixtures.CredentialClientID, fixtures.CredentialClientSecret)
 	assert.NotContains(t, process.Logs.Raw(), fifo)
 	assert.NotContains(t, process.Logs.Raw(), filepath.Join(root, "missing-id"))
@@ -109,9 +113,7 @@ func TestCredentialFilesRootCLIUnknownUnavailableBindingsHaveNoStartupSideEffect
 	metadata, err := helpers.CredentialResponseObject(response)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusCreated, response.StatusCode)
-	assert.Equal(t, "filesystem", metadata["credential_source"])
-	assert.NotContains(t, metadata, "client_id")
-	assert.NotContains(t, metadata, "client_secret")
+	credentialRootAssertFilesystem(t, metadata)
 	filesystemID, ok := metadata["id"].(string)
 	require.True(t, ok)
 	response, err = process.AdminJSON(http.MethodGet, "/api/services/"+filesystemID, nil)
@@ -127,6 +129,15 @@ func TestCredentialFilesRootCLIUnknownUnavailableBindingsHaveNoStartupSideEffect
 	assert.Equal(t, http.StatusInternalServerError, response.StatusCode)
 	assert.Equal(t, "internal_error", failure["error"])
 	assert.Len(t, provider.GetTokenRequests(), 2)
+}
+
+func credentialRootAssertFilesystem(t *testing.T, service map[string]any) {
+	t.Helper()
+	credential, err := helpers.ServiceCredential(service)
+	require.NoError(t, err)
+	assert.Equal(t, "filesystem", credential["credential_source"])
+	assert.NotContains(t, credential, "client_id")
+	assert.Equal(t, false, credential["secret_stored"])
 }
 
 func credentialRootConnectAndRefresh(t *testing.T, process *bootstrap.CredentialServer, provider *helpers.MockUpstreamOAuth2Server, serviceID, clientID, secret string) {
@@ -211,9 +222,7 @@ func TestCredentialFilesRootCLIWholeMapPrecedenceAndWinningEmpty(t *testing.T) {
 				metadata, err := helpers.CredentialResponseObject(response)
 				require.NoError(t, err)
 				require.Equal(t, http.StatusCreated, response.StatusCode)
-				assert.Equal(t, "filesystem", metadata["credential_source"])
-				assert.NotContains(t, metadata, "client_id")
-				assert.NotContains(t, metadata, "client_secret")
+				credentialRootAssertFilesystem(t, metadata)
 				serviceID, ok := metadata["id"].(string)
 				require.True(t, ok)
 				if canonicalID == "CLI.Pair" && !winningEmpty {

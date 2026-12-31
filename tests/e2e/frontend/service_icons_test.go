@@ -117,12 +117,12 @@ func (j *iconBrowserJourney) seed(sources []string) {
 	GinkgoHelper()
 	for index, name := range []string{"Atlas Files", "Cobalt Notes"} {
 		body := map[string]any{
-			"display_name": name, "client_id": "icon-client-" + name,
-			"client_secret": "synthetic-icon-secret-" + name,
-			"issuer_uri":    GetMockUpstream().URL(),
-			"discovery":     map[string]any{"enable_discovery": false},
-			"endpoints":     map[string]any{"authorize_endpoint": GetMockUpstream().URL() + "/oauth/authorize", "token_endpoint": GetMockUpstream().URL() + "/oauth/token"},
-			"scopes":        []map[string]any{{"scope_value": "read", "description": "Read original test documents"}},
+			"display_name": name,
+			"credential":   map[string]any{"client_id": "icon-client-" + name, "client_secret": "synthetic-icon-secret-" + name},
+			"issuer_uri":   GetMockUpstream().URL(),
+			"discovery":    map[string]any{"enable_discovery": false},
+			"endpoints":    map[string]any{"authorize_endpoint": GetMockUpstream().URL() + "/oauth/authorize", "token_endpoint": GetMockUpstream().URL() + "/oauth/token"},
+			"scopes":       []map[string]any{{"scope_value": "read", "description": "Read original test documents"}},
 		}
 		if sources[index] != "" {
 			body["icon_svg"] = sources[index]
@@ -163,14 +163,17 @@ func (j *iconBrowserJourney) update(index int, changes map[string]any, status in
 	GinkgoHelper()
 	body := make(map[string]any, len(j.services[index].Request)+len(changes))
 	for key, value := range j.services[index].Request {
-		if key != "icon_svg" {
+		if key != "icon_svg" && key != "credential" {
 			body[key] = value
 		}
 	}
 	for key, value := range changes {
 		body[key] = value
 	}
-	j.adminJSON(http.MethodPut, "/api/services/"+j.services[index].ID, body, status)
+	result := j.adminJSON(http.MethodPut, "/api/services/"+j.services[index].ID, body, status)
+	if status == http.StatusBadRequest {
+		Expect(result["message"]).NotTo(ContainSubstring("credential"), "the icon must be the reason of the refusal")
+	}
 }
 
 func (j *iconBrowserJourney) expectAdminSource(index int, source string) {
@@ -468,7 +471,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 			j.open(sources)
 			before := j.adminJSON(http.MethodGet, "/api/services/"+j.services[0].ID, nil, http.StatusOK)
 			for _, invalid := range []any{j.resources.URL + "/remote.svg", "/images/service.svg", "", " \n\t ", 42, map[string]any{"svg": "not a string"}, []any{"svg"}} {
-				j.update(0, map[string]any{"icon_svg": invalid, "display_name": "Must not persist", "client_id": "must-not-persist", "client_secret": "must-not-persist"}, http.StatusBadRequest)
+				j.update(0, map[string]any{"icon_svg": invalid, "display_name": "Must not persist"}, http.StatusBadRequest)
 				Expect(j.adminJSON(http.MethodGet, "/api/services/"+j.services[0].ID, nil, http.StatusOK)).To(Equal(before))
 			}
 			j.refresh(sources)
@@ -522,7 +525,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 			}
 			discovery := map[string]any{"enable_discovery": true, "metadata_url": j.resources.URL + "/.well-known/oauth-authorization-server"}
 			create := map[string]any{
-				"display_name": "Discovery probe", "client_id": "icon-discovery-probe", "client_secret": "synthetic-probe-secret",
+				"display_name": "Discovery probe", "credential": map[string]any{"client_id": "icon-discovery-probe", "client_secret": "synthetic-probe-secret"},
 				"issuer_uri": j.resources.URL, "discovery": discovery, "icon_svg": invalid[0].source,
 			}
 			j.adminJSON(http.MethodPost, "/api/services", create, http.StatusBadRequest)
@@ -531,7 +534,7 @@ var _ = Describe("Configurable service icons", Label("built-frontend"), func() {
 			Expect(listed).To(HaveLen(len(j.services)), "rejected create must not add a service")
 			for _, example := range invalid {
 				By("rejecting " + example.name + " without partial metadata or credential changes")
-				j.update(0, map[string]any{"icon_svg": example.source, "display_name": "Must not persist", "client_secret": "must-not-persist", "discovery": discovery}, http.StatusBadRequest)
+				j.update(0, map[string]any{"icon_svg": example.source, "display_name": "Must not persist", "discovery": discovery}, http.StatusBadRequest)
 				Expect(j.adminJSON(http.MethodGet, "/api/services/"+j.services[0].ID, nil, http.StatusOK)).To(Equal(before))
 				stored, err = GetTestStorage().Services().Get(j.ctx, j.services[0].ServiceID)
 				Expect(err).NotTo(HaveOccurred())

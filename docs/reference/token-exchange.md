@@ -1131,8 +1131,12 @@ curl -X POST http://localhost:14000/api/services \
   -H "Content-Type: application/json" \
   -d '{
     "display_name": "GitHub",
-    "client_id": "github-oauth-client",
+    "credential": {
+      "client_id": "github-oauth-client",
+      "client_secret": "secret-value-never-exposed"
+    },
     "issuer_uri": "https://github.com",
+    "discovery": { "enable_discovery": true },
     "protected_resources": ["https://api.github.com"]
   }'
 # → {"id": "aa0e8400-e29b-41d4-a716-446655440000", ...}

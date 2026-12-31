@@ -77,6 +77,7 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	providers := thirdparty.NewThirdpartyOAuth2ProviderService(serviceRepo,
 		countingEncryption{EncryptionPort: newTestEncryption(), calls: sideEffects},
 		countingBranchKeys{calls: sideEffects}, nil, false, logger).
+		WithScopedWriter(serviceRepo).
 		WithCIMDPublicURL(testConfig().Server.EndUser.PublicURL).
 		WithCIMDKeyReadiness(readyCIMDKeyReadiness{})
 	capabilities := capability.NewService(capabilityRepo, capabilityRepo, grantRepo, providers, logger)
@@ -96,6 +97,8 @@ func newMetadataHarness(t *testing.T) *metadataHarness {
 	router.Get("/api/services", serviceHandler.ListServices)
 	router.Get("/api/services/{service-id}", serviceHandler.GetService)
 	router.Put("/api/services/{service-id}", serviceHandler.UpdateService)
+	router.Get("/api/services/{service-id}/credential", serviceHandler.GetServiceCredential)
+	router.Put("/api/services/{service-id}/credential", serviceHandler.ReplaceServiceCredential)
 	router.Post("/api/permission-sets", setHandler.Create)
 	router.Get("/api/permission-sets", setHandler.List)
 	router.Get("/api/permission-sets/{id}", setHandler.Get)
@@ -170,11 +173,18 @@ func withMetadata(body, metadata string) string {
 }
 
 func serviceBody(metadata string) string {
-	return withMetadata(`{"display_name":"Atlas","client_id":"atlas-client","client_secret":"secret",`+
-		`"issuer_uri":"https://atlas.example","discovery":{"enable_discovery":false},`+
-		`"endpoints":{"token_endpoint":"https://atlas.example/token","authorize_endpoint":"https://atlas.example/authorize"},`+
-		`"scopes":[{"scope_value":"read","description":"Read"}]}`, metadata)
+	return withMetadata(`{"display_name":"Atlas","credential":{"client_id":"atlas-client","client_secret":"secret"},`+
+		serviceConfiguration, metadata)
 }
+
+// serviceConfigurationBody is the configuration write of the service that serviceBody creates.
+func serviceConfigurationBody(metadata string) string {
+	return withMetadata(`{"display_name":"Atlas",`+serviceConfiguration, metadata)
+}
+
+const serviceConfiguration = `"issuer_uri":"https://atlas.example","discovery":{"enable_discovery":false},` +
+	`"endpoints":{"token_endpoint":"https://atlas.example/token","authorize_endpoint":"https://atlas.example/authorize"},` +
+	`"scopes":[{"scope_value":"read","description":"Read"}]}`
 
 func discoveryServiceBody(metadata string) string {
 	return withMetadata(`{"display_name":"Discovered","issuer_uri":"https://must-not-discover.invalid",`+

@@ -1532,3 +1532,191 @@ func TestThirdpartyOAuth2ProviderEntity_CopyKeepsClientIdentityEpoch(t *testing.
 
 	assert.Equal(t, int64(3), entity.Copy().ClientIdentityEpoch)
 }
+
+// credentialModeEntities builds one valid service for each credential mode. Discovery-backed
+// services have a CIMD and a DCR form.
+func credentialModeEntities() map[string]func() *ThirdpartyOAuth2ProviderEntity {
+	static := func() *ThirdpartyOAuth2ProviderEntity {
+		return &ThirdpartyOAuth2ProviderEntity{
+			ID:          id.MustParseServiceID("650e8400-e29b-41d4-a716-446655440001"),
+			DisplayName: "Provider",
+			ClientID:    "client-id",
+			Secret:      NewPlaintextSecret("client-secret"),
+			IssuerURI:   "https://issuer.example.com",
+			Endpoints: OAuth2Endpoints{
+				TokenEndpoint:     "https://issuer.example.com/token",
+				AuthorizeEndpoint: "https://issuer.example.com/authorize",
+			},
+		}
+	}
+	secretless := func(method TokenEndpointAuthMethod, registration ClientRegistration, clientID id.ClientID) *ThirdpartyOAuth2ProviderEntity {
+		entity := static()
+		entity.Secret = NewAbsentSecret()
+		entity.TokenEndpointAuthMethod = method
+		entity.ClientRegistration = registration
+		entity.ClientID = clientID
+		return entity
+	}
+	return map[string]func() *ThirdpartyOAuth2ProviderEntity{
+		"static confidential": static,
+		"static public": func() *ThirdpartyOAuth2ProviderEntity {
+			return secretless(TokenEndpointAuthMethodNone, ClientRegistrationStatic, "client-id")
+		},
+		"cimd confidential": func() *ThirdpartyOAuth2ProviderEntity {
+			return secretless(TokenEndpointAuthMethodPrivateKeyJWT, ClientRegistrationCIMD, "")
+		},
+		"cimd public": func() *ThirdpartyOAuth2ProviderEntity {
+			return secretless(TokenEndpointAuthMethodNone, ClientRegistrationCIMD, "")
+		},
+		"google": func() *ThirdpartyOAuth2ProviderEntity {
+			entity := static()
+			entity.Flavor = OAuth2FlavorGoogle
+			entity.Secret = NewPlaintextSecret(validGoogleServiceAccountJSON)
+			entity.ClientID, entity.IssuerURI, entity.Endpoints = "", "", OAuth2Endpoints{}
+			return entity
+		},
+		"filesystem": func() *ThirdpartyOAuth2ProviderEntity {
+			entity := secretless("", ClientRegistrationStatic, "")
+			canonicalID := "mounted-service"
+			entity.CanonicalID = &canonicalID
+			entity.CredentialSource = CredentialSourceFilesystem
+			return entity
+		},
+		"discovery cimd": discoveryEntity,
+		"discovery dcr": func() *ThirdpartyOAuth2ProviderEntity {
+			entity := discoveryEntity()
+			entity.Discovery.ClientMethod = ClientBootstrapDCR
+			entity.ClientID = "registered-client"
+			entity.Secret = NewPlaintextSecret("registered-secret")
+			entity.TokenEndpointAuthMethod = TokenEndpointAuthMethodClientSecretBasic
+			return entity
+		},
+	}
+}
+
+func TestThirdpartyOAuth2ProviderEntity_CredentialModeRules(t *testing.T) {
+	t.Parallel()
+
+	type entity = ThirdpartyOAuth2ProviderEntity
+	valid := func(*entity) {}
+	tests := []struct {
+		mode, name string
+		change     func(*entity)
+		wantCreate string
+		wantUpdate string
+	}{
+		{"static confidential", "valid", valid, "", ""},
+		{"static confidential", "absent secret", func(e *entity) { e.Secret = NewAbsentSecret() },
+			"client_secret is required", "client_secret is required"},
+		{"static confidential", "encrypted secret", func(e *entity) { e.Secret = NewEncryptedSecret([]byte("ciphertext")) },
+			"client_secret is required for create", "client_secret is required for update"},
+		{"static confidential", "empty secret", func(e *entity) { e.Secret = NewPlaintextSecret("") },
+			"client_secret is required", "client_secret is required"},
+		{"static confidential", "missing client ID", func(e *entity) { e.ClientID = "" },
+			"client_id is required", "client_id is required"},
+		{"static confidential", "unknown credential source", func(e *entity) { e.CredentialSource = "vault" },
+			"credential_source must be stored or filesystem", "credential_source must be stored or filesystem"},
+		{"static confidential", "private_key_jwt without cimd", func(e *entity) {
+			e.ClientRegistration = ClientRegistrationStatic
+			e.TokenEndpointAuthMethod = TokenEndpointAuthMethodPrivateKeyJWT
+		}, "token_endpoint_auth_method private_key_jwt requires client_registration cimd",
+			"token_endpoint_auth_method private_key_jwt requires client_registration cimd"},
+		{"static confidential", "DCR method without discovery", func(e *entity) {
+			e.TokenEndpointAuthMethod = TokenEndpointAuthMethodClientSecretBasic
+		}, "token_endpoint_auth_method requires protected-resource DCR",
+			"token_endpoint_auth_method requires protected-resource DCR"},
+		{"static confidential", "configuration error before credential error", func(e *entity) {
+			e.DisplayName = ""
+			e.Secret = NewAbsentSecret()
+		}, "display_name is required", "display_name is required"},
+		{"static confidential", "credential error before issuer error", func(e *entity) {
+			e.IssuerURI = ""
+			e.Secret = NewAbsentSecret()
+		}, "client_secret is required", "client_secret is required"},
+
+		{"static public", "valid", valid, "", ""},
+		{"static public", "secret", func(e *entity) { e.Secret = NewPlaintextSecret("client-secret") },
+			`client_secret must not have a non-empty value when token_endpoint_auth_method is "none"`,
+			`client_secret must not have a non-empty value when token_endpoint_auth_method is "none"`},
+		{"static public", "missing client ID", func(e *entity) { e.ClientID = "" },
+			"client_id is required", "client_id is required"},
+		{"static public", "credential in the token endpoint", func(e *entity) { e.Endpoints.TokenEndpoint += "?client_secret=x" },
+			"token_endpoint must not include client authentication parameter for public clients: client_secret",
+			"token_endpoint must not include client authentication parameter for public clients: client_secret"},
+
+		{"cimd confidential", "valid", valid, "", ""},
+		{"cimd confidential", "secret", func(e *entity) { e.Secret = NewPlaintextSecret("client-secret") },
+			"client_secret must be absent for a CIMD service", "client_secret must be absent for a CIMD service"},
+		{"cimd confidential", "client ID", func(e *entity) { e.ClientID = "client-id" },
+			"client_id must be absent for a CIMD service", "client_id must be absent for a CIMD service"},
+		{"cimd confidential", "missing method", func(e *entity) { e.TokenEndpointAuthMethod = "" },
+			"client_registration cimd requires private_key_jwt or none", "client_registration cimd requires private_key_jwt or none"},
+		{"cimd confidential", "google flavor", func(e *entity) { e.Flavor = OAuth2FlavorGoogle },
+			"client_registration cimd is not supported for the google flavor", "client_registration cimd is not supported for the google flavor"},
+
+		{"cimd public", "valid", valid, "", ""},
+		{"cimd public", "secret", func(e *entity) { e.Secret = NewPlaintextSecret("client-secret") },
+			"client_secret must be absent for a CIMD service", "client_secret must be absent for a CIMD service"},
+		{"cimd public", "client ID", func(e *entity) { e.ClientID = "client-id" },
+			"client_id must be absent for a CIMD service", "client_id must be absent for a CIMD service"},
+
+		{"google", "valid", valid, "", ""},
+		{"google", "absent key", func(e *entity) { e.Secret = NewAbsentSecret() },
+			"client_secret is required", "client_secret is required"},
+		{"google", "encrypted key", func(e *entity) { e.Secret = NewEncryptedSecret([]byte("ciphertext")) },
+			"client_secret is required for create", "client_secret is required for update"},
+		{"google", "issuer of another host", func(e *entity) { e.IssuerURI = "https://issuer.example.com" },
+			"issuer_uri must have the scheme and host of token_uri in service account JSON",
+			"issuer_uri must have the scheme and host of token_uri in service account JSON"},
+		{"google", "public method", func(e *entity) {
+			e.TokenEndpointAuthMethod = TokenEndpointAuthMethodNone
+		}, `token_endpoint_auth_method "none" is not supported for the google flavor: the client identifier is derived from the credential document`,
+			`token_endpoint_auth_method "none" is not supported for the google flavor: the client identifier is derived from the credential document`},
+
+		{"filesystem", "valid", valid, "", ""},
+		{"filesystem", "missing canonical ID", func(e *entity) { e.CanonicalID = nil },
+			"canonical_id is required for filesystem credential_source", "canonical_id is required for filesystem credential_source"},
+		{"filesystem", "client ID", func(e *entity) { e.ClientID = "client-id" },
+			"inline credentials must be absent for filesystem credential_source", "inline credentials must be absent for filesystem credential_source"},
+		{"filesystem", "secret", func(e *entity) { e.Secret = NewPlaintextSecret("client-secret") },
+			"inline credentials must be absent for filesystem credential_source", "inline credentials must be absent for filesystem credential_source"},
+		{"filesystem", "authentication method", func(e *entity) { e.TokenEndpointAuthMethod = TokenEndpointAuthMethodNone },
+			"filesystem credential_source is not supported for this authentication mode", "filesystem credential_source is not supported for this authentication mode"},
+		{"filesystem", "cimd registration", func(e *entity) { e.ClientRegistration = ClientRegistrationCIMD },
+			"client_registration cimd is not supported for filesystem credential_source", "client_registration cimd is not supported for filesystem credential_source"},
+
+		{"discovery cimd", "valid", valid, "", ""},
+		{"discovery cimd", "client ID", func(e *entity) { e.ClientID = "client-id" },
+			"discovery.client_method cimd requires private_key_jwt and an unassigned client_id without a client_secret",
+			"discovery.client_method cimd requires private_key_jwt and an unassigned client_id without a client_secret"},
+		{"discovery dcr", "valid", valid, "", ""},
+		{"discovery dcr", "retained ciphertext", func(e *entity) { e.Secret = NewEncryptedSecret([]byte("ciphertext")) },
+			"client_secret is required for create", ""},
+		{"discovery dcr", "missing secret", func(e *entity) { e.Secret = NewAbsentSecret() },
+			"client_secret is required for confidential DCR clients", "client_secret is required for confidential DCR clients"},
+		{"discovery dcr", "missing client ID", func(e *entity) { e.ClientID = "" },
+			"discovery.client_method dcr requires a registered client_id", "discovery.client_method dcr requires a registered client_id"},
+		{"discovery dcr", "filesystem source", func(e *entity) { e.CredentialSource = CredentialSourceFilesystem },
+			"filesystem credential_source is not supported for this authentication mode", "filesystem credential_source is not supported for this authentication mode"},
+	}
+
+	modes := credentialModeEntities()
+	for _, tt := range tests {
+		t.Run(tt.mode+"/"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			for operation, want := range map[string]string{"create": tt.wantCreate, "update": tt.wantUpdate} {
+				subject := modes[tt.mode]()
+				tt.change(subject)
+				validate := subject.ValidateForCreate
+				if operation == "update" {
+					validate = subject.ValidateForUpdate
+				}
+				if err := validate(false); want == "" {
+					assert.NoError(t, err, operation)
+				} else {
+					assert.EqualError(t, err, want, operation)
+				}
+			}
+		})
+	}
+}

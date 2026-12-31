@@ -40,42 +40,11 @@ func objectMetadataResponse(metadata model.ObjectMetadata) *ObjectMetadataRespon
 }
 
 // decodeRequestMetadata reads the top-level metadata member of the first JSON
-// value in body. Other members keep their existing decoding, so the scan
-// tolerates invalid UTF-8 and duplicate names outside metadata. The returned
-// error is always one of the fixed metadata errors.
+// value in body. The returned error is always one of the fixed metadata errors.
 func decodeRequestMetadata(body []byte) (model.ObjectMetadata, bool, error) {
-	decoder := jsontext.NewDecoder(bytes.NewReader(body), jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
-	token, err := decoder.ReadToken()
+	raw, present, err := readUniqueMember(body, metadataMember)
 	if err != nil {
 		return model.ObjectMetadata{}, false, errMetadataMember
-	}
-	if token.Kind() != '{' {
-		return model.ObjectMetadata{}, false, nil
-	}
-	var raw jsontext.Value
-	present := false
-	for decoder.PeekKind() != '}' {
-		name, err := decoder.ReadToken()
-		if err != nil {
-			return model.ObjectMetadata{}, false, errMetadataMember
-		}
-		switch {
-		case name.String() == metadataMember:
-			if present {
-				return model.ObjectMetadata{}, false, errMetadataMember
-			}
-			value, err := decoder.ReadValue()
-			if err != nil {
-				return model.ObjectMetadata{}, false, errMetadataMember
-			}
-			raw, present = value.Clone(), true
-		case strings.EqualFold(name.String(), metadataMember):
-			return model.ObjectMetadata{}, false, errMetadataMember
-		default:
-			if err := decoder.SkipValue(); err != nil {
-				return model.ObjectMetadata{}, false, errMetadataMember
-			}
-		}
 	}
 	if !present {
 		return model.ObjectMetadata{}, false, nil
@@ -85,6 +54,45 @@ func decodeRequestMetadata(body []byte) (model.ObjectMetadata, bool, error) {
 		return model.ObjectMetadata{}, true, err
 	}
 	return metadata, true, nil
+}
+
+var errMemberNotUnique = errors.New("member is repeated, misspelled or unreadable")
+
+// readUniqueMember returns one top-level member of the first JSON value in body. A repeated member
+// and a case variant are errors, because encoding/json would let the last of them win. Other
+// members keep their existing decoding, so the scan tolerates invalid UTF-8 and duplicate names there.
+func readUniqueMember(body []byte, member string) (jsontext.Value, bool, error) {
+	decoder := jsontext.NewDecoder(bytes.NewReader(body), jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
+	token, err := decoder.ReadToken()
+	if err != nil {
+		return nil, false, errMemberNotUnique
+	}
+	if token.Kind() != '{' {
+		return nil, false, nil
+	}
+	var raw jsontext.Value
+	present := false
+	for decoder.PeekKind() != '}' {
+		name, err := decoder.ReadToken()
+		if err != nil {
+			return nil, false, errMemberNotUnique
+		}
+		switch {
+		case name.String() == member && !present:
+			value, err := decoder.ReadValue()
+			if err != nil {
+				return nil, false, errMemberNotUnique
+			}
+			raw, present = value.Clone(), true
+		case strings.EqualFold(name.String(), member):
+			return nil, false, errMemberNotUnique
+		default:
+			if err := decoder.SkipValue(); err != nil {
+				return nil, false, errMemberNotUnique
+			}
+		}
+	}
+	return raw, present, nil
 }
 
 // metadataWire is the strict shape of the metadata member. A null map is

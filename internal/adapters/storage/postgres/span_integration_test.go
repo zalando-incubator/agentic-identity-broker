@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/storage"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
@@ -173,6 +174,32 @@ func TestStorageSpans_DomainErrorsForHandledResults(t *testing.T) {
 
 		span := requireOneStorageSpan(t, recorder, "storage.find_by_protected_resource.thirdparty_provider")
 		assertStorageSpanResult(t, span, codes.Unset, "", "not_found")
+	})
+
+	t.Run("a scoped write reports a missing service and a stale version", func(t *testing.T) {
+		providers := NewPostgresThirdpartyOAuth2ProviderRepository(adapter)
+		serviceID := id.NewServiceID()
+		insertTestService(t, adapter, serviceID)
+		stored, err := providers.Get(ctx, serviceID)
+		require.NoError(t, err)
+		missing := stored.Copy()
+		missing.ID = id.NewServiceID()
+		for name, write := range map[string]func(*model.ThirdpartyOAuth2ProviderEntity, int64) error{
+			"storage.update_configuration.thirdparty_provider": func(entity *model.ThirdpartyOAuth2ProviderEntity, version int64) error {
+				return providers.UpdateConfiguration(ctx, entity, version)
+			},
+			"storage.replace_credential.thirdparty_provider": func(entity *model.ThirdpartyOAuth2ProviderEntity, version int64) error {
+				return providers.ReplaceCredential(ctx, entity, version, nil)
+			},
+		} {
+			recorder := recordStorageSpans(t)
+			require.ErrorIs(t, write(missing, missing.Version), ports.ErrNotFound)
+			assertStorageSpanResult(t, requireOneStorageSpan(t, recorder, name), codes.Unset, "", "not_found")
+
+			recorder = recordStorageSpans(t)
+			require.ErrorIs(t, write(stored.Copy(), stored.Version+1), storage.ErrProviderVersionStale)
+			assertStorageSpanResult(t, requireOneStorageSpan(t, recorder, name), codes.Unset, "", "conflict")
+		}
 	})
 
 	t.Run("deleting the last active signing key is a conflict", func(t *testing.T) {

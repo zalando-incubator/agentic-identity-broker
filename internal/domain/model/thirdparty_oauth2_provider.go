@@ -126,24 +126,25 @@ func validateAuthorizationParams(params map[string]string) error {
 //
 // Encryption and decryption happens exclusively in domain services, not in this entity.
 type ThirdpartyOAuth2ProviderEntity struct {
-	ID                           id.ServiceID
-	CanonicalID                  *string
-	ClearCanonicalID             bool
-	DisplayName                  string
-	IconSVG                      *string
-	IconSVGProvided              bool
-	ObjectMetadata               ObjectMetadata
-	ObjectMetadataProvided       bool
-	ClientID                     id.ClientID
-	Secret                       Secret
+	ID                     id.ServiceID
+	CanonicalID            *string
+	ClearCanonicalID       bool
+	DisplayName            string
+	IconSVG                *string
+	IconSVGProvided        bool
+	ObjectMetadata         ObjectMetadata
+	ObjectMetadataProvided bool
+	ClientID               id.ClientID
+	Secret                 Secret
+	// CredentialChangedAt is nil for a credential that was set before the time was recorded. A
+	// configuration write of an operator-managed service never changes it.
+	CredentialChangedAt          *time.Time
 	CredentialSource             CredentialSource
 	CredentialSourceTransitioned bool
 	CredentialSourceProvided     bool
 	ClientRegistration           ClientRegistration
 	ClientRegistrationProvided   bool
 	ClientIDProvided             bool
-	ClientSecretProvided         bool
-	ClientSecretRetained         bool
 	TokenEndpointAuthMethod      TokenEndpointAuthMethod
 	Flavor                       OAuth2Flavor // defaults to OAuth2FlavorStandard when zero
 	IssuerURI                    string
@@ -225,20 +226,20 @@ func (e *ThirdpartyOAuth2ProviderEntity) validateCredentialSource() error {
 		return nil
 	case CredentialSourceFilesystem:
 		if e.TokenEndpointAuthMethod != "" || e.Flavor == OAuth2FlavorGoogle || e.Discovery.ResourceURL != nil || e.Discovery.ClientMethod != "" {
-			return errors.New("filesystem credential_source is not supported for this authentication mode")
+			return refuseServiceCredential(ServiceCredentialModeInvalid, "filesystem credential_source is not supported for this authentication mode")
 		}
 		if e.CanonicalID == nil || e.ClearCanonicalID {
-			return errors.New("canonical_id is required for filesystem credential_source")
+			return refuseServiceCredential(ServiceCredentialCanonicalIDRequired, "canonical_id is required for filesystem credential_source")
 		}
 		if err := canonical.Validate(e.CanonicalID); err != nil {
-			return err
+			return refuseServiceCredential(ServiceCredentialCanonicalIDRequired, err.Error())
 		}
-		if e.ClientIDProvided || e.ClientSecretProvided || !e.ClientID.IsZero() || !e.Secret.IsAbsent() {
-			return errors.New("inline credentials must be absent for filesystem credential_source")
+		if e.ClientIDProvided || !e.ClientID.IsZero() || !e.Secret.IsAbsent() {
+			return refuseServiceCredential(ServiceCredentialMemberNotAccepted, "inline credentials must be absent for filesystem credential_source")
 		}
 		return nil
 	default:
-		return errors.New("credential_source must be stored or filesystem")
+		return refuseServiceCredential(ServiceCredentialModeInvalid, "credential_source must be stored or filesystem")
 	}
 }
 
@@ -266,7 +267,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) validateClientRegistration(flavor OAuth
 		}
 	} else {
 		if e.TokenEndpointAuthMethod == TokenEndpointAuthMethodPrivateKeyJWT {
-			return errors.New("token_endpoint_auth_method private_key_jwt requires cimd client_registration")
+			return errors.New("token_endpoint_auth_method private_key_jwt requires client_registration cimd")
 		}
 		if e.Discovery.ClientMethod == ClientBootstrapCIMD {
 			return errors.New("discovery.client_method cimd requires cimd client_registration")
@@ -424,8 +425,6 @@ func (e *ThirdpartyOAuth2ProviderEntity) validateEffectiveDiscoveryResource() er
 	return nil
 }
 
-var ErrClientSecretRequired = errors.New("client_secret is required")
-
 func (e *ThirdpartyOAuth2ProviderEntity) validateClientAuthentication(flavor OAuth2Flavor) (bool, error) {
 	if err := e.validateClientRegistration(flavor); err != nil {
 		return false, err
@@ -447,10 +446,10 @@ func (e *ThirdpartyOAuth2ProviderEntity) validateClientAuthentication(flavor OAu
 
 	if e.IsCIMDClient() {
 		if !e.Secret.IsAbsent() {
-			return false, errors.New("client_secret must be absent for a CIMD service")
+			return false, refuseServiceCredential(ServiceCredentialMemberNotAccepted, "client_secret must be absent for a CIMD service")
 		}
 		if !e.ClientID.IsZero() {
-			return false, errors.New("client_id must be absent for a CIMD service")
+			return false, refuseServiceCredential(ServiceCredentialMemberNotAccepted, "client_id must be absent for a CIMD service")
 		}
 		return e.IsPublicClient(), nil
 	}
@@ -460,16 +459,16 @@ func (e *ThirdpartyOAuth2ProviderEntity) validateClientAuthentication(flavor OAu
 			return false, errors.New(`token_endpoint_auth_method "none" is not supported for the google flavor: the client identifier is derived from the credential document`)
 		}
 		if !e.Secret.IsAbsent() {
-			return false, errors.New(`client_secret must not have a non-empty value when token_endpoint_auth_method is "none"`)
+			return false, refuseServiceCredential(ServiceCredentialMemberNotAccepted, `client_secret must not have a non-empty value when token_endpoint_auth_method is "none"`)
 		}
 		if e.ClientID == "" {
-			return false, errors.New("client_id is required")
+			return false, refuseServiceCredential(ServiceCredentialClientIDRequired, "client_id is required")
 		}
 		return true, nil
 	}
 
 	if e.Secret.IsAbsent() {
-		return false, ErrClientSecretRequired
+		return false, refuseServiceCredential(ServiceCredentialSecretRequired, "client_secret is required")
 	}
 	return false, nil
 }
@@ -663,121 +662,51 @@ func validateExplicitDiscoveryResource(raw string) error {
 // skipHTTPSValidation allows HTTP URLs for development/testing.
 // Does not require ID (will be generated by the domain service).
 func (e *ThirdpartyOAuth2ProviderEntity) ValidateForCreate(skipHTTPSValidation bool) error {
-	if err := e.ObjectMetadata.Validate(); err != nil {
-		return err
-	}
-	if err := ValidateIconSVG(e.IconSVG); err != nil {
-		return err
-	}
 	e.CredentialSourceTransitioned = false
-	if err := e.validateDiscoverySelection(); err != nil {
-		return err
-	}
-	if err := canonical.Validate(e.CanonicalID); err != nil {
-		return err
-	}
-
-	if e.DisplayName == "" {
-		return errors.New("display_name is required")
-	}
-	if len(e.DisplayName) > 255 {
-		return fmt.Errorf("display_name exceeds 255 characters (got %d)", len(e.DisplayName))
-	}
-
-	flavor := e.Flavor
-	if flavor == "" {
-		flavor = DefaultOAuth2Flavor
-	}
-	isPublicClient, err := e.validateClientAuthentication(flavor)
-	isCIMDClient := e.IsCIMDClient()
-	if err != nil {
-		return err
-	}
-	if err := flavor.Validate(); err != nil {
-		return err
-	}
-
-	credential := ""
-	if !isPublicClient && !isCIMDClient && e.CredentialSource != CredentialSourceFilesystem {
-		if !e.Secret.IsPlaintext() {
-			return errors.New("client_secret is required for create")
-		}
-		credential, err = e.Secret.GetPlaintext()
-		if err != nil {
-			return errors.New("client_secret is required")
-		}
-	}
-
-	switch flavor {
-	case OAuth2FlavorStandard, OAuth2FlavorGitHub:
-		// Standard/GitHub flavor: client_id and issuer_uri are required; confidential clients require a credential.
-		if e.ClientID == "" && !isCIMDClient && e.CredentialSource != CredentialSourceFilesystem {
-			return errors.New("client_id is required")
-		}
-		if !isPublicClient && !isCIMDClient && e.CredentialSource != CredentialSourceFilesystem && credential == "" {
-			return errors.New("client_secret is required")
-		}
-		if e.IssuerURI == "" {
-			return errors.New("issuer_uri is required")
-		}
-		if !isAllowedHTTPSScheme(e.IssuerURI, skipHTTPSValidation) {
-			return errors.New("issuer_uri must be a valid HTTPS URL (HTTP allowed only for localhost in dev mode)")
-		}
-		if !e.Discovery.EnableDiscovery {
-			if e.Endpoints.TokenEndpoint == "" {
-				return errors.New("token_endpoint is required when discovery is disabled")
-			}
-			if e.Endpoints.AuthorizeEndpoint == "" {
-				return errors.New("authorize_endpoint is required when discovery is disabled")
-			}
-		}
-		if e.Endpoints.TokenEndpoint != "" && !isAllowedHTTPSScheme(e.Endpoints.TokenEndpoint, skipHTTPSValidation) {
-			return errors.New("token_endpoint must be a valid HTTPS URL (HTTP allowed only for localhost in dev mode)")
-		}
-		if e.Endpoints.AuthorizeEndpoint != "" && !isAllowedHTTPSScheme(e.Endpoints.AuthorizeEndpoint, skipHTTPSValidation) {
-			return errors.New("authorize_endpoint must be a valid HTTPS URL (HTTP allowed only for localhost in dev mode)")
-		}
-
-	case OAuth2FlavorGoogle:
-		// Google flavor: parse credential once, enrich derived fields, and validate host
-		// consistency. enrichForGoogleFlavor mutates the entity (sets ClientID, Endpoints,
-		// IssuerURI) so callers need not perform a separate enrichment step.
-		if err := e.enrichForGoogleFlavor(credential); err != nil {
-			return err
-		}
-	}
-
-	if e.Discovery.MetadataURL != nil {
-		if !isAllowedHTTPSScheme(*e.Discovery.MetadataURL, skipHTTPSValidation) {
-			return errors.New("metadata_url must be a valid HTTPS URL (HTTP allowed only for localhost in dev mode)")
-		}
-	}
-
-	for i, scope := range e.Scopes {
-		if err := scope.Validate(); err != nil {
-			return fmt.Errorf("scope %d: %w", i, err)
-		}
-	}
-
-	if err := e.validateProtectedResourcesForSource(); err != nil {
-		return err
-	}
-	if err := validateAuthorizationParams(e.AuthorizationParams); err != nil {
-		return err
-	}
-	if err := e.ValidateOutboundCredentials(); err != nil {
-		return err
-	}
-
-	return nil
+	return e.validateWrite(skipHTTPSValidation, false)
 }
 
 // ValidateForUpdate validates the entity for an update operation.
 // skipHTTPSValidation allows HTTP URLs for development/testing.
-// Requires ID. Manual confidential clients supply plaintext; the domain service may
-// retain DCR ciphertext after confirming the registered client is unchanged, or
-// retain stored static ciphertext under the retention rule.
+// Requires ID. A confidential client supplies plaintext; the domain service may retain DCR
+// ciphertext after confirming the registered client is unchanged.
 func (e *ThirdpartyOAuth2ProviderEntity) ValidateForUpdate(skipHTTPSValidation bool) error {
+	return e.validateWrite(skipHTTPSValidation, true)
+}
+
+// ValidateConfigurationUpdate validates the configuration of an entity that carries its stored
+// credential. It needs no secret: for the google flavor the stored client ID, endpoints and
+// issuer stand for the key that defined them.
+func (e *ThirdpartyOAuth2ProviderEntity) ValidateConfigurationUpdate(skipHTTPSValidation bool) error {
+	if err := e.validateIdentityConfiguration(true); err != nil {
+		return err
+	}
+	if err := e.effectiveFlavor().Validate(); err != nil {
+		return err
+	}
+	if err := e.validateProviderConfiguration(skipHTTPSValidation); err != nil {
+		return err
+	}
+	return e.ValidateOutboundCredentials()
+}
+
+// validateWrite runs the credential-state rules between the two halves of the configuration
+// rules, because the reported error of a request with several faults depends on this order.
+func (e *ThirdpartyOAuth2ProviderEntity) validateWrite(skipHTTPSValidation, update bool) error {
+	if err := e.validateIdentityConfiguration(update); err != nil {
+		return err
+	}
+	if err := e.validateCredentialState(update); err != nil {
+		return err
+	}
+	if err := e.validateProviderConfiguration(skipHTTPSValidation); err != nil {
+		return err
+	}
+	return e.ValidateOutboundCredentials()
+}
+
+// validateIdentityConfiguration checks the configuration rules that precede the credential rules.
+func (e *ThirdpartyOAuth2ProviderEntity) validateIdentityConfiguration(requireID bool) error {
 	if err := e.ObjectMetadata.Validate(); err != nil {
 		return err
 	}
@@ -790,8 +719,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) ValidateForUpdate(skipHTTPSValidation b
 	if err := canonical.Validate(e.CanonicalID); err != nil {
 		return err
 	}
-
-	if e.ID.IsZero() {
+	if requireID && e.ID.IsZero() {
 		return errors.New("provider ID cannot be empty")
 	}
 	if e.DisplayName == "" {
@@ -800,13 +728,17 @@ func (e *ThirdpartyOAuth2ProviderEntity) ValidateForUpdate(skipHTTPSValidation b
 	if len(e.DisplayName) > 255 {
 		return fmt.Errorf("display_name exceeds 255 characters (got %d)", len(e.DisplayName))
 	}
+	return nil
+}
 
-	flavor := e.Flavor
-	if flavor == "" {
-		flavor = DefaultOAuth2Flavor
+// validateCredentialState checks the client identity, its authentication and its secret. For the
+// google flavor it also sets ClientID, Endpoints and IssuerURI from the key.
+func (e *ThirdpartyOAuth2ProviderEntity) validateCredentialState(update bool) error {
+	if e.Discovery.ResourceURL == nil && isSecretPlaceholder(e.Secret) {
+		return refuseServiceCredential(ServiceCredentialSecretPlaceholder, "client_secret must not be a redaction placeholder")
 	}
+	flavor := e.effectiveFlavor()
 	isPublicClient, err := e.validateClientAuthentication(flavor)
-	isCIMDClient := e.IsCIMDClient()
 	if err != nil {
 		return err
 	}
@@ -815,28 +747,76 @@ func (e *ThirdpartyOAuth2ProviderEntity) ValidateForUpdate(skipHTTPSValidation b
 	}
 
 	credential := ""
-	if !isPublicClient && !isCIMDClient && e.CredentialSource != CredentialSourceFilesystem {
-		switch {
-		case e.Secret.IsPlaintext():
-			credential, err = e.Secret.GetPlaintext()
-			if err != nil {
-				return errors.New("client_secret is required")
-			}
-		case (e.Discovery.ClientMethod == ClientBootstrapDCR || e.ClientSecretRetained) && e.Secret.IsEncrypted():
-			if len(e.Secret.ciphertext) == 0 {
-				return errors.New("client_secret is required")
-			}
-		default:
-			return errors.New("client_secret is required for update")
+	if !isPublicClient && !e.IsCIMDClient() && e.CredentialSource != CredentialSourceFilesystem {
+		if credential, err = e.confidentialCredential(update); err != nil {
+			return err
 		}
 	}
-
-	switch flavor {
-	case OAuth2FlavorStandard, OAuth2FlavorGitHub:
-		// Standard/GitHub flavor: client_id and issuer_uri are required; confidential clients require a credential.
-		if e.ClientID == "" && !isCIMDClient && e.CredentialSource != CredentialSourceFilesystem {
-			return errors.New("client_id is required")
+	if flavor == OAuth2FlavorGoogle {
+		if err := e.enrichForGoogleFlavor(credential); err != nil {
+			return refuseServiceCredential(ServiceCredentialGoogleKeyInvalid, err.Error())
 		}
+		return nil
+	}
+	if e.ClientID == "" && !e.IsCIMDClient() && e.CredentialSource != CredentialSourceFilesystem {
+		return refuseServiceCredential(ServiceCredentialClientIDRequired, "client_id is required")
+	}
+	return nil
+}
+
+// confidentialCredential returns the plaintext secret, or an empty string for the ciphertext of a
+// registered client that a discovery refresh keeps.
+func (e *ThirdpartyOAuth2ProviderEntity) confidentialCredential(update bool) (string, error) {
+	switch {
+	case e.Secret.IsPlaintext():
+		credential, err := e.Secret.GetPlaintext()
+		if err != nil {
+			return "", errors.New("client_secret is required")
+		}
+		return credential, nil
+	case !update:
+		return "", errors.New("client_secret is required for create")
+	case e.Discovery.ClientMethod == ClientBootstrapDCR && e.Secret.IsEncrypted():
+		if len(e.Secret.ciphertext) == 0 {
+			return "", errors.New("client_secret is required")
+		}
+		return "", nil
+	default:
+		return "", errors.New("client_secret is required for update")
+	}
+}
+
+func (e *ThirdpartyOAuth2ProviderEntity) effectiveFlavor() OAuth2Flavor {
+	if e.Flavor == "" {
+		return DefaultOAuth2Flavor
+	}
+	return e.Flavor
+}
+
+// validateProviderConfiguration checks the configuration rules that follow the credential rules.
+func (e *ThirdpartyOAuth2ProviderEntity) validateProviderConfiguration(skipHTTPSValidation bool) error {
+	if err := e.validateDestination(skipHTTPSValidation); err != nil {
+		return err
+	}
+	if e.Discovery.MetadataURL != nil {
+		if !isAllowedHTTPSScheme(*e.Discovery.MetadataURL, skipHTTPSValidation) {
+			return errors.New("metadata_url must be a valid HTTPS URL (HTTP allowed only for localhost in dev mode)")
+		}
+	}
+	for i, scope := range e.Scopes {
+		if err := scope.Validate(); err != nil {
+			return fmt.Errorf("scope %d: %w", i, err)
+		}
+	}
+	if err := e.validateProtectedResourcesForSource(); err != nil {
+		return err
+	}
+	return validateAuthorizationParams(e.AuthorizationParams)
+}
+
+// validateDestination checks the issuer and the endpoints. A Google key defines both.
+func (e *ThirdpartyOAuth2ProviderEntity) validateDestination(skipHTTPSValidation bool) error {
+	if e.effectiveFlavor() != OAuth2FlavorGoogle {
 		if e.IssuerURI == "" {
 			return errors.New("issuer_uri is required")
 		}
@@ -857,57 +837,27 @@ func (e *ThirdpartyOAuth2ProviderEntity) ValidateForUpdate(skipHTTPSValidation b
 		if e.Endpoints.AuthorizeEndpoint != "" && !isAllowedHTTPSScheme(e.Endpoints.AuthorizeEndpoint, skipHTTPSValidation) {
 			return errors.New("authorize_endpoint must be a valid HTTPS URL (HTTP allowed only for localhost in dev mode)")
 		}
-
-	case OAuth2FlavorGoogle:
-		// Google flavor: parse credential once, enrich derived fields, and validate host
-		// consistency. enrichForGoogleFlavor mutates the entity (sets ClientID, Endpoints,
-		// IssuerURI) so callers need not perform a separate enrichment step.
-		if err := e.enrichForGoogleFlavor(credential); err != nil {
-			return err
-		}
 	}
-
-	if e.Discovery.MetadataURL != nil {
-		if !isAllowedHTTPSScheme(*e.Discovery.MetadataURL, skipHTTPSValidation) {
-			return errors.New("metadata_url must be a valid HTTPS URL (HTTP allowed only for localhost in dev mode)")
-		}
-	}
-
-	for i, scope := range e.Scopes {
-		if err := scope.Validate(); err != nil {
-			return fmt.Errorf("scope %d: %w", i, err)
-		}
-	}
-
-	if err := e.validateProtectedResourcesForSource(); err != nil {
-		return err
-	}
-	if err := validateAuthorizationParams(e.AuthorizationParams); err != nil {
-		return err
-	}
-	if err := e.ValidateOutboundCredentials(); err != nil {
-		return err
-	}
-
 	return nil
 }
 
 // validateIssuerURIAgainstTokenURI validates that the scheme+host of issuerURI matches
 // the scheme+host of tokenURI. Used for google flavor to ensure the provided issuer_uri
-// is consistent with the token_uri embedded in the service account JSON.
+// is consistent with the token_uri embedded in the service account JSON. No error repeats a
+// value, because token_uri is a part of the submitted secret.
 func validateIssuerURIAgainstTokenURI(issuerURI, tokenURI string) error {
 	parsedIssuer, err := url.Parse(issuerURI)
 	if err != nil {
-		return fmt.Errorf("issuer_uri is invalid: %w", err)
+		return errors.New("issuer_uri must be a valid URL")
 	}
 	parsedToken, err := url.Parse(tokenURI)
 	if err != nil {
-		return fmt.Errorf("token_uri in service account JSON is invalid: %w", err)
+		return errors.New("token_uri in service account JSON must be a valid URL")
 	}
 	issuerBase := parsedIssuer.Scheme + "://" + parsedIssuer.Host
 	tokenBase := parsedToken.Scheme + "://" + parsedToken.Host
 	if issuerBase != tokenBase {
-		return fmt.Errorf("issuer_uri host %q must match token_uri host %q from service account JSON", parsedIssuer.Host, parsedToken.Host)
+		return errors.New("issuer_uri must have the scheme and host of token_uri in service account JSON")
 	}
 	return nil
 }
@@ -941,7 +891,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) enrichForGoogleFlavor(credential string
 		// Derive issuer_uri from token_uri base URL.
 		parsed, err := url.Parse(gsk.TokenURI)
 		if err != nil {
-			return fmt.Errorf("token_uri in service account JSON is not a valid URL: %w", err)
+			return errors.New("token_uri in service account JSON must be a valid URL")
 		}
 		if parsed.Scheme == "" || parsed.Host == "" {
 			return fmt.Errorf("token_uri in service account JSON must be an absolute URL with scheme and host")
@@ -1015,17 +965,6 @@ func (e *ThirdpartyOAuth2ProviderEntity) validateProtectedResourcesForSource() e
 	return nil
 }
 
-// RedactedCopy returns a deep copy of the entity with Secret replaced by a plaintext
-// "REDACTED" value. Use for API responses and logs to comply with SR-003.
-func (e *ThirdpartyOAuth2ProviderEntity) RedactedCopy() *ThirdpartyOAuth2ProviderEntity {
-	if e == nil {
-		return nil
-	}
-	c := e.Copy()
-	c.Secret = NewPlaintextSecret("REDACTED")
-	return c
-}
-
 // Copy creates a deep copy of the entity to prevent external mutation.
 // The Secret is copied by value (immutable), with internal slices independently copied.
 func (e *ThirdpartyOAuth2ProviderEntity) Copy() *ThirdpartyOAuth2ProviderEntity {
@@ -1047,8 +986,6 @@ func (e *ThirdpartyOAuth2ProviderEntity) Copy() *ThirdpartyOAuth2ProviderEntity 
 		ClientRegistration:           e.ClientRegistration,
 		ClientRegistrationProvided:   e.ClientRegistrationProvided,
 		ClientIDProvided:             e.ClientIDProvided,
-		ClientSecretProvided:         e.ClientSecretProvided,
-		ClientSecretRetained:         e.ClientSecretRetained,
 		ClearCanonicalID:             e.ClearCanonicalID,
 		TokenEndpointAuthMethod:      e.TokenEndpointAuthMethod,
 		Flavor:                       e.Flavor,
@@ -1068,6 +1005,7 @@ func (e *ThirdpartyOAuth2ProviderEntity) Copy() *ThirdpartyOAuth2ProviderEntity 
 		UpdatedAt:           e.UpdatedAt,
 		Version:             e.Version,
 		ClientIdentityEpoch: e.ClientIdentityEpoch,
+		CredentialChangedAt: copyTime(e.CredentialChangedAt),
 	}
 	if e.CanonicalID != nil {
 		canonicalID := *e.CanonicalID

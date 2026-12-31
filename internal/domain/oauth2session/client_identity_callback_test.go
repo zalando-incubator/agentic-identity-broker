@@ -30,9 +30,11 @@ func (h *credentialSessionHarness) changeClientID(t *testing.T, serviceID id.Ser
 	t.Helper()
 	provider, err := h.providers.Get(context.Background(), serviceID)
 	require.NoError(t, err)
-	provider.ClientID = id.ClientID(clientID)
-	version := provider.Version
-	require.NoError(t, h.providers.Update(context.Background(), provider, &version))
+	write := model.ServiceCredentialWrite{CredentialSource: provider.CredentialSource, ClientID: new(id.ClientID(clientID)), Secret: provider.Secret, SecretStated: provider.Secret.IsPlaintext()}
+	if !provider.TokenEndpointAuthMethod.IsAbsent() {
+		write.TokenEndpointAuthMethod = &provider.TokenEndpointAuthMethod
+	}
+	replaceCredential(t, h.providers, serviceID, write)
 }
 
 func clientIDDigest(clientID string) string {

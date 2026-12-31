@@ -159,9 +159,9 @@ var _ = Describe("Protected resource discovery with hosted CIMD", func() {
 		It("should choose hosted CIMD without registering another client", Label("protected-resource-discovery"), func() {
 			service := createService("")
 			Expect(service["discovery"]).To(HaveKeyWithValue("client_method", "cimd"))
-			Expect(service).To(HaveKeyWithValue("token_endpoint_auth_method", "private_key_jwt"))
-			Expect(service).To(HaveKeyWithValue("client_id", fixtures.CIMDEndUserPublicURL+"/.well-known/oauth-client/"+service["id"].(string)))
-			Expect(service).NotTo(HaveKey("client_secret"))
+			Expect(credentialOf(service)).To(HaveKeyWithValue("token_endpoint_auth_method", "private_key_jwt"))
+			Expect(credentialOf(service)).To(HaveKeyWithValue("client_id", fixtures.CIMDEndUserPublicURL+"/.well-known/oauth-client/"+service["id"].(string)))
+			expectStoredSecret(service, false)
 			Expect(provider.RegistrationCount()).To(BeZero())
 			Expect(callRoutes()).To(Equal([]string{
 				"GET " + host(scenario.ResourceURL) + "/mcp",

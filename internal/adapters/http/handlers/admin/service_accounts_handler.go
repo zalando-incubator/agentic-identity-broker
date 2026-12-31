@@ -18,10 +18,6 @@ import (
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ports"
 )
 
-// serviceAccountMaxBodyBytes fits the largest valid annotation map sent as \u00XX escapes
-// beside a 16 KiB JWT.
-const serviceAccountMaxBodyBytes = 512 << 10
-
 // ServiceAccountsHandler serves the service accounts of a third-party service. It parses input
 // and maps results; every rule lives in thirdparty.ServiceAccountService.
 type ServiceAccountsHandler struct {
@@ -89,7 +85,11 @@ func (h *ServiceAccountsHandler) Create(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	body, request, credential, ok := h.decode(w, r)
+	body, request, ok := h.decode(w, r)
+	if !ok {
+		return
+	}
+	credential, ok := h.createCredential(w, request)
 	if !ok {
 		return
 	}
@@ -162,11 +162,15 @@ func (h *ServiceAccountsHandler) Update(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	body, request, credential, ok := h.decode(w, r)
+	body, request, ok := h.decode(w, r)
 	if !ok {
 		return
 	}
-	update := thirdparty.ServiceAccountUpdate{Credential: credential, ExpectedVersion: expectedVersion}
+	if request.Credential != nil {
+		h.writeError(w, http.StatusBadRequest, "validation failed", "credential is not accepted here; use PUT /api/services/{service-id}/service-accounts/{service-account-id}/credential")
+		return
+	}
+	update := thirdparty.ServiceAccountUpdate{ExpectedVersion: expectedVersion}
 	if request.CanonicalID != nil {
 		update.CanonicalID = new(string)
 		if !h.assign(w, request.CanonicalID, "canonical_id", update.CanonicalID) {
@@ -195,6 +199,59 @@ func (h *ServiceAccountsHandler) Update(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	h.writeAccount(w, http.StatusOK, view)
+}
+
+// GetCredential handles GET /api/services/{service-id}/service-accounts/{service-account-id}/credential.
+func (h *ServiceAccountsHandler) GetCredential(w http.ResponseWriter, r *http.Request) {
+	serviceID, accountID, ok := h.address(w, r)
+	if !ok {
+		return
+	}
+	view, err := h.accounts.Get(r.Context(), serviceID, accountID)
+	if err != nil {
+		h.readError(w, r, err, false)
+		return
+	}
+	h.writeCredential(w, view)
+}
+
+// ReplaceCredential handles PUT /api/services/{service-id}/service-accounts/{service-account-id}/credential.
+// The precondition is checked before the body is read, so that a caller without one sends no
+// credential into the broker.
+func (h *ServiceAccountsHandler) ReplaceCredential(w http.ResponseWriter, r *http.Request) {
+	operator, ok := h.operator(w, r)
+	if !ok {
+		return
+	}
+	expectedVersion, ok := h.ifMatch(w, r)
+	if !ok {
+		return
+	}
+	if expectedVersion == nil {
+		h.writeError(w, http.StatusPreconditionRequired, "precondition required", "If-Match is required")
+		return
+	}
+	serviceID, serviceErr := id.ParseServiceID(chi.URLParam(r, "service-id"))
+	accountID, accountErr := id.ParseServiceAccountID(chi.URLParam(r, "service-account-id"))
+	if serviceErr != nil || accountErr != nil || serviceID.IsZero() || accountID.IsZero() {
+		h.writeError(w, http.StatusBadRequest, "validation failed", "a credential write addresses the service by its UUID")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, credentialMaxBodyBytes))
+	if err != nil {
+		h.writeError(w, http.StatusBadRequest, errInvalidBody.Error(), invalidStrictBody)
+		return
+	}
+	credential, ok := h.decodeCredential(w, body, "")
+	if !ok {
+		return
+	}
+	view, err := h.accounts.ReplaceCredential(r.Context(), operator, serviceID, accountID, *credential, *expectedVersion)
+	if err != nil {
+		h.domainError(w, err, false)
+		return
+	}
+	h.writeCredential(w, view)
 }
 
 // Delete handles DELETE /api/services/{service-id}/service-accounts/{service-account-id}.
@@ -278,55 +335,63 @@ func (h *ServiceAccountsHandler) resolve(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *ServiceAccountsHandler) ifMatch(w http.ResponseWriter, r *http.Request) (*int64, bool) {
-	values := r.Header.Values("If-Match")
-	if len(values) == 0 {
-		return nil, true
+	expectedVersion, err := parseIfMatch(r)
+	if err != nil {
+		h.writeError(w, http.StatusBadRequest, "invalid If-Match", err.Error())
+		return nil, false
 	}
-	if len(values) == 1 {
-		if version, err := parseStrongETag(values[0]); err == nil {
-			return &version, true
-		}
-	}
-	h.writeError(w, http.StatusBadRequest, "invalid If-Match", "If-Match must be one strong ETag")
-	return nil, false
+	return expectedVersion, true
 }
 
 // decode reads the request body strictly: at most 512 KiB, one JSON object, known members only.
 // It returns the body so that metadata can be decoded from the same bytes.
-func (h *ServiceAccountsHandler) decode(w http.ResponseWriter, r *http.Request) ([]byte, serviceAccountRequest, *model.ServiceAccountCredentialInput, bool) {
+func (h *ServiceAccountsHandler) decode(w http.ResponseWriter, r *http.Request) ([]byte, serviceAccountRequest, bool) {
 	var request serviceAccountRequest
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, serviceAccountMaxBodyBytes))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, credentialMaxBodyBytes))
 	if err == nil {
 		err = strictUnmarshal(body, &request)
 	}
 	if err != nil {
-		h.writeError(w, http.StatusBadRequest, errInvalidBody.Error(), invalidServiceAccountBody)
-		return nil, request, nil, false
+		h.writeError(w, http.StatusBadRequest, errInvalidBody.Error(), invalidStrictBody)
+		return nil, request, false
 	}
+	if _, _, err := readUniqueMember(body, "credential"); err != nil {
+		h.writeError(w, http.StatusBadRequest, "validation failed", repeatedCredential)
+		return nil, request, false
+	}
+	return body, request, true
+}
+
+func (h *ServiceAccountsHandler) createCredential(w http.ResponseWriter, request serviceAccountRequest) (*model.ServiceAccountCredentialInput, bool) {
 	if request.Credential == nil {
-		return body, request, nil, true
+		return nil, true
 	}
 	if isJSONNull(request.Credential) {
 		h.writeError(w, http.StatusBadRequest, "validation failed", errNullMember{"credential"}.Error())
-		return nil, request, nil, false
+		return nil, false
 	}
+	return h.decodeCredential(w, request.Credential, "credential.")
+}
+
+// decodeCredential decodes a credential document strictly. The prefix names its place in messages.
+func (h *ServiceAccountsHandler) decodeCredential(w http.ResponseWriter, raw []byte, prefix string) (*model.ServiceAccountCredentialInput, bool) {
 	var credential serviceAccountCredentialRequest
-	if err := strictUnmarshal(request.Credential, &credential); err != nil {
-		h.writeError(w, http.StatusBadRequest, errInvalidBody.Error(), invalidServiceAccountBody)
-		return nil, request, nil, false
+	if err := decodeCredentialDocument(raw, &credential); err != nil {
+		h.writeError(w, http.StatusBadRequest, errInvalidBody.Error(), invalidStrictBody)
+		return nil, false
 	}
 	input := &model.ServiceAccountCredentialInput{}
 	var jwt string
-	if !h.assign(w, credential.Format, "credential.format", &input.Format) ||
-		!h.assign(w, credential.Use, "credential.use", &input.Use) ||
-		!h.assign(w, credential.JWT, "credential.jwt", &jwt) {
-		return nil, request, nil, false
+	if !h.assign(w, credential.Format, prefix+"format", &input.Format) ||
+		!h.assign(w, credential.Use, prefix+"use", &input.Use) ||
+		!h.assign(w, credential.JWT, prefix+"jwt", &jwt) {
+		return nil, false
 	}
 	input.JWT = model.NewPlaintextSecret(jwt)
-	return body, request, input, true
+	return input, true
 }
 
-const invalidServiceAccountBody = "request body must be one JSON object of at most 512 KiB with known members"
+const invalidStrictBody = "request body must be one JSON object of at most 512 KiB with known members"
 
 // requestMetadata decodes the metadata member. Its errors are fixed messages that never carry
 // request content, and the request log already records the refusal.
@@ -365,7 +430,7 @@ func (h *ServiceAccountsHandler) assign(w http.ResponseWriter, raw json.RawMessa
 		return false
 	}
 	if err := json.Unmarshal(raw, target); err != nil {
-		h.writeError(w, http.StatusBadRequest, errInvalidBody.Error(), invalidServiceAccountBody)
+		h.writeError(w, http.StatusBadRequest, errInvalidBody.Error(), invalidStrictBody)
 		return false
 	}
 	return true
@@ -427,6 +492,11 @@ func toServiceAccountResponse(view *thirdparty.ServiceAccountView) serviceAccoun
 func (h *ServiceAccountsHandler) writeAccount(w http.ResponseWriter, status int, view *thirdparty.ServiceAccountView) {
 	w.Header().Set("ETag", strongETag(view.Account.Version))
 	h.writeJSON(w, status, toServiceAccountResponse(view))
+}
+
+func (h *ServiceAccountsHandler) writeCredential(w http.ResponseWriter, view *thirdparty.ServiceAccountView) {
+	w.Header().Set("ETag", strongETag(view.Account.Version))
+	h.writeJSON(w, http.StatusOK, view.Account.Summary)
 }
 
 func (h *ServiceAccountsHandler) writeJSON(w http.ResponseWriter, status int, value any) {

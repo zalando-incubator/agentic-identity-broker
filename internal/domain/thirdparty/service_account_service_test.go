@@ -594,52 +594,6 @@ func TestServiceAccountService_CreateRefusals(t *testing.T) {
 func TestServiceAccountService_UpdateOutcomes(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("rotation replaces credential and summary and audits previous and new", func(t *testing.T) {
-		h := newSAHarness(t)
-		oldJWT := h.token(t, "2026-11", h.now.Add(time.Hour))
-		created := h.create(t, "platform-triage-bot", oldJWT)
-		h.resetLogs()
-		h.now = h.now.Add(time.Minute)
-		newJWT := h.token(t, "2026-12", h.now.Add(48*time.Hour))
-
-		view, outcome, err := h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Scopes: []string{"read"}, Credential: credentialInput(newJWT)})
-
-		require.NoError(t, err)
-		assert.Equal(t, ServiceAccountUpdated, outcome)
-		assert.Equal(t, int64(2), view.Account.Version)
-		assert.Equal(t, h.now, view.Account.UpdatedAt)
-		assert.Equal(t, created.Account.CreatedAt, view.Account.CreatedAt)
-		assert.Equal(t, model.CredentialFingerprint(newJWT), view.Account.Summary.Fingerprint)
-		ciphertext, _ := h.repo.accounts[created.Account.ID].Credential.GetCiphertext()
-		assert.Equal(t, []byte("ciphertext-2"), ciphertext)
-		assert.Equal(t, map[string]string{"service_id": h.serviceID.String()}, h.encryption.contexts[1])
-
-		records := h.eventRecords(t, "service.service_account.")
-		require.Len(t, records, 1)
-		assert.Equal(t, "service.service_account.credential_rotated", records[0]["event"])
-		assert.Equal(t, []any{"credential"}, records[0]["changes"])
-		assert.Equal(t, created.Account.Summary.Fingerprint, records[0]["previous_observed_credential"].(map[string]any)["fingerprint"])
-		assert.Equal(t, "2026-11", records[0]["previous_observed_credential"].(map[string]any)["kid"])
-		assert.Equal(t, "2026-12", records[0]["credential"].(map[string]any)["kid"])
-		assert.NotContains(t, records[0], "previous_observed_scopes")
-		h.assertLogsFreeOf(t, oldJWT)
-		h.assertLogsFreeOf(t, newJWT)
-	})
-
-	t.Run("rotation returns a failed account to ready", func(t *testing.T) {
-		h := newSAHarness(t)
-		created := h.create(t, "platform-triage-bot", h.token(t, "k", h.now.Add(time.Second)))
-		h.now = h.now.Add(time.Hour)
-		failed, err := h.service.Status(ctx, h.serviceID, created.Account.ID)
-		require.NoError(t, err)
-		assert.Equal(t, model.ServiceAccountStatusFailed, failed.Status)
-
-		view, _, err := h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Scopes: []string{"read"}, Credential: credentialInput(h.token(t, "k2", h.now.Add(time.Hour)))})
-		require.NoError(t, err)
-		assert.Equal(t, model.ServiceAccountStatusReady, view.Status)
-		assert.Nil(t, view.FailureReason)
-	})
-
 	t.Run("ceiling change keeps credential and summary", func(t *testing.T) {
 		h := newSAHarness(t)
 		created := h.create(t, "platform-triage-bot", h.token(t, "k", h.now.Add(time.Hour)))
@@ -681,26 +635,6 @@ func TestServiceAccountService_UpdateOutcomes(t *testing.T) {
 		assert.Equal(t, "platform-triage", records[0]["canonical_id"])
 	})
 
-	t.Run("combined change writes one record by precedence listing all changes", func(t *testing.T) {
-		h := newSAHarness(t)
-		created := h.create(t, "platform-triage-bot", h.token(t, "k", h.now.Add(time.Hour)))
-		h.resetLogs()
-
-		_, _, err := h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{
-			CanonicalID: new("platform-triage"), Scopes: []string{"admin"}, Credential: credentialInput(h.token(t, "k2", h.now.Add(time.Hour))),
-		})
-
-		require.NoError(t, err)
-		records := h.eventRecords(t, "service.service_account.")
-		require.Len(t, records, 1)
-		assert.Equal(t, "service.service_account.credential_rotated", records[0]["event"])
-		assert.Equal(t, []any{"credential", "scopes", "canonical_id"}, records[0]["changes"])
-		for _, key := range []string{"previous_observed_canonical_id", "previous_observed_scopes", "previous_observed_credential"} {
-			assert.Contains(t, records[0], key)
-		}
-		assert.Equal(t, 2, h.repo.writes)
-	})
-
 	t.Run("ceiling and rename without a rotation is a ceiling change", func(t *testing.T) {
 		h := newSAHarness(t)
 		created := h.create(t, "platform-triage-bot", h.token(t, "k", h.now.Add(time.Hour)))
@@ -715,17 +649,14 @@ func TestServiceAccountService_UpdateOutcomes(t *testing.T) {
 
 	t.Run("no-op writes nothing and keeps version and updated_at", func(t *testing.T) {
 		h := newSAHarness(t)
-		jwt := h.token(t, "k", h.now.Add(time.Hour))
-		created := h.create(t, "platform-triage-bot", jwt)
+		created := h.create(t, "platform-triage-bot", h.token(t, "k", h.now.Add(time.Hour)))
 		h.resetLogs()
 		h.now = h.now.Add(time.Minute)
 		for name, request := range map[string]ServiceAccountUpdate{
-			"same ceiling":                      {Scopes: []string{"read"}},
-			"same name stated":                  {CanonicalID: new("platform-triage-bot"), Scopes: []string{"read"}},
-			"resubmitted JWT":                   {Scopes: []string{"read"}, Credential: credentialInput(jwt)},
-			"stated kind":                       {Kind: new(model.ServiceAccountKindJWTBearer), Scopes: []string{"read"}},
-			"current version":                   {Scopes: []string{"read"}, ExpectedVersion: new(int64(1))},
-			"resubmitted JWT with explicit use": {Scopes: []string{"read"}, Credential: &model.ServiceAccountCredentialInput{Format: model.CredentialFormatSignedJWT, Use: model.CredentialUseAccessToken, JWT: model.NewPlaintextSecret(jwt)}},
+			"same ceiling":     {Scopes: []string{"read"}},
+			"same name stated": {CanonicalID: new("platform-triage-bot"), Scopes: []string{"read"}},
+			"stated kind":      {Kind: new(model.ServiceAccountKindJWTBearer), Scopes: []string{"read"}},
+			"current version":  {Scopes: []string{"read"}, ExpectedVersion: new(int64(1))},
 		} {
 			view, outcome, err := h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, request)
 			require.NoError(t, err, name)
@@ -795,46 +726,6 @@ func TestServiceAccountService_UpdateRefusals(t *testing.T) {
 		assert.Equal(t, 1, h.repo.writes)
 	})
 
-	t.Run("invalid credential leaves everything unchanged and writes credential_rejected", func(t *testing.T) {
-		h := newSAHarness(t)
-		created := h.create(t, "a", h.token(t, "k", h.now.Add(time.Hour)))
-		h.resetLogs()
-		expired := h.token(t, "k", h.now.Add(-time.Second))
-
-		_, _, err := h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Scopes: []string{"admin"}, Credential: credentialInput(expired)})
-
-		requireValidation(t, err, "credential.jwt is expired")
-		assert.Equal(t, 1, h.repo.writes)
-		assert.Equal(t, created.Account.Scopes, h.repo.accounts[created.Account.ID].Scopes)
-		records := h.eventRecords(t, "service.service_account.")
-		require.Len(t, records, 1)
-		assert.Equal(t, "service.service_account.credential_rejected", records[0]["event"])
-		assert.Equal(t, "update", records[0]["operation"])
-		assert.Equal(t, "expired", records[0]["reason"])
-		assert.Equal(t, created.Account.ID.String(), records[0]["service_account_id"])
-		h.assertLogsFreeOf(t, expired)
-	})
-
-	t.Run("encryption failure during rotation leaves the stored account unchanged", func(t *testing.T) {
-		h := newSAHarness(t)
-		created := h.create(t, "a", h.token(t, "k", h.now.Add(time.Hour)))
-		h.resetLogs()
-		h.encryption.err = errors.New("kms: secret detail")
-
-		_, _, err := h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Scopes: []string{"read"}, Credential: credentialInput(h.token(t, "k2", h.now.Add(time.Hour)))})
-
-		require.Error(t, err)
-		stored := h.repo.accounts[created.Account.ID]
-		assert.Equal(t, int64(1), stored.Version)
-		assert.Equal(t, created.Account.Summary, stored.Summary)
-		records := h.eventRecords(t, "service.service_account.")
-		require.Len(t, records, 1)
-		assert.Equal(t, "service.service_account.write_failed", records[0]["event"])
-		assert.Equal(t, "update", records[0]["operation"])
-		assert.Equal(t, "encryption", records[0]["error_kind"])
-		assert.NotContains(t, h.logs.String(), "secret detail")
-	})
-
 	t.Run("name conflict, stale version and foreign account", func(t *testing.T) {
 		h := newSAHarness(t)
 		first := h.create(t, "platform-triage-bot", h.token(t, "k", h.now.Add(time.Hour)))
@@ -864,6 +755,148 @@ func TestServiceAccountService_UpdateRefusals(t *testing.T) {
 		requireValidation(t, err, "scopes must be a non-empty list of unique, non-empty values")
 		_, _, err = h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{CanonicalID: new("a b"), Scopes: []string{"read"}, ExpectedVersion: new(int64(9))})
 		requireValidation(t, err, "canonical_id must be 1-128 characters using only letters, digits, '.', '_', or '-'")
+	})
+}
+
+// ---- Credential write ----
+
+func TestServiceAccountService_ReplaceCredential(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("replaces credential and summary, keeps configuration and audits both credentials", func(t *testing.T) {
+		h := newSAHarness(t)
+		oldJWT := h.token(t, "2026-11", h.now.Add(time.Hour))
+		request := h.createRequest("platform-triage-bot", oldJWT)
+		request.Metadata = saMetadata(t, map[string]string{"tier": "gold"}, nil)
+		created, err := h.service.Create(ctx, saOperator, h.serviceID, request)
+		require.NoError(t, err)
+		h.resetLogs()
+		h.now = h.now.Add(time.Minute)
+		expiry := h.now.Add(48 * time.Hour)
+		newJWT := h.token(t, "2026-12", expiry)
+
+		view, err := h.service.ReplaceCredential(ctx, saOperator, h.serviceID, created.Account.ID, *credentialInput(newJWT), 1)
+
+		require.NoError(t, err)
+		stored := h.repo.accounts[created.Account.ID]
+		ciphertext, err := stored.Credential.GetCiphertext()
+		require.NoError(t, err)
+		assert.Equal(t, []byte("ciphertext-2"), ciphertext)
+		assert.Equal(t, map[string]string{"service_id": h.serviceID.String()}, h.encryption.contexts[1])
+		assert.Equal(t, model.CredentialFingerprint(newJWT), stored.Summary.Fingerprint)
+		require.NotNil(t, stored.CredentialExpiresAt)
+		assert.True(t, expiry.Truncate(time.Second).Equal(*stored.CredentialExpiresAt))
+		assert.Equal(t, int64(2), stored.Version)
+		assert.Equal(t, h.now, stored.UpdatedAt)
+		assert.Equal(t, stored.Summary, view.Account.Summary)
+
+		kept := cloneAccount(stored)
+		kept.Credential, kept.Summary, kept.CredentialExpiresAt = created.Account.Credential, created.Account.Summary, created.Account.CredentialExpiresAt
+		kept.UpdatedAt, kept.Version = created.Account.UpdatedAt, created.Account.Version
+		assert.Equal(t, created.Account, kept, "a credential write keeps every configuration member")
+
+		records := h.eventRecords(t, "service.service_account.")
+		require.Len(t, records, 1)
+		assert.Equal(t, "service.service_account.credential_rotated", records[0]["event"])
+		assert.Equal(t, "credential_write", records[0]["operation"])
+		assert.Equal(t, []any{"credential"}, records[0]["changes"])
+		assert.Equal(t, "2026-11", records[0]["previous_observed_credential"].(map[string]any)["kid"])
+		assert.Equal(t, "2026-12", records[0]["credential"].(map[string]any)["kid"])
+		h.assertLogsFreeOf(t, oldJWT)
+		h.assertLogsFreeOf(t, newJWT)
+	})
+
+	t.Run("the stored credential, stated again, writes nothing", func(t *testing.T) {
+		h := newSAHarness(t)
+		jwt := h.token(t, "k", h.now.Add(time.Hour))
+		created := h.create(t, "a", jwt)
+		h.resetLogs()
+		h.now = h.now.Add(time.Minute)
+		explicitUse := model.ServiceAccountCredentialInput{Format: model.CredentialFormatSignedJWT, Use: model.CredentialUseAccessToken, JWT: model.NewPlaintextSecret(jwt)}
+
+		for _, credential := range []model.ServiceAccountCredentialInput{*credentialInput(jwt), explicitUse} {
+			view, err := h.service.ReplaceCredential(ctx, saOperator, h.serviceID, created.Account.ID, credential, 1)
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), view.Account.Version)
+			assert.Equal(t, created.Account.UpdatedAt, view.Account.UpdatedAt)
+		}
+		assert.Equal(t, 1, h.repo.writes)
+		assert.Len(t, h.encryption.plaintexts, 1)
+		assert.Empty(t, h.eventRecords(t, "service.service_account."))
+	})
+
+	t.Run("a failed account becomes ready", func(t *testing.T) {
+		h := newSAHarness(t)
+		created := h.create(t, "a", h.token(t, "k", h.now.Add(time.Second)))
+		h.now = h.now.Add(time.Hour)
+		failed, err := h.service.Status(ctx, h.serviceID, created.Account.ID)
+		require.NoError(t, err)
+		require.Equal(t, model.ServiceAccountStatusFailed, failed.Status)
+
+		view, err := h.service.ReplaceCredential(ctx, saOperator, h.serviceID, created.Account.ID, *credentialInput(h.token(t, "k2", h.now.Add(time.Hour))), 1)
+
+		require.NoError(t, err)
+		assert.Equal(t, model.ServiceAccountStatusReady, view.Status)
+		assert.Nil(t, view.FailureReason)
+	})
+
+	t.Run("an invalid request is invalid also when it is stale or an expired replay", func(t *testing.T) {
+		h := newSAHarness(t)
+		jwt := h.token(t, "k", h.now.Add(time.Second))
+		created := h.create(t, "a", jwt)
+		h.now = h.now.Add(time.Hour)
+		for name, version := range map[string]int64{"stale": 9, "expired replay at the current version": 1} {
+			h.resetLogs()
+			_, err := h.service.ReplaceCredential(ctx, saOperator, h.serviceID, created.Account.ID, *credentialInput(jwt), version)
+			requireValidation(t, err, "credential.jwt is expired")
+			records := h.eventRecords(t, "service.service_account.")
+			require.Len(t, records, 1, name)
+			assert.Equal(t, "service.service_account.credential_rejected", records[0]["event"])
+			assert.Equal(t, "credential_write", records[0]["operation"])
+			assert.Equal(t, "expired", records[0]["reason"])
+			assert.Equal(t, created.Account.ID.String(), records[0]["service_account_id"])
+			h.assertLogsFreeOf(t, jwt)
+		}
+		assert.Equal(t, 1, h.repo.writes)
+	})
+
+	t.Run("a stale version and a lost race are refused without a record", func(t *testing.T) {
+		h := newSAHarness(t)
+		created := h.create(t, "a", h.token(t, "k", h.now.Add(time.Hour)))
+		h.resetLogs()
+		next := *credentialInput(h.token(t, "k2", h.now.Add(time.Hour)))
+
+		_, err := h.service.ReplaceCredential(ctx, saOperator, h.serviceID, created.Account.ID, next, 2)
+		require.ErrorIs(t, err, ports.ErrServiceAccountVersionMismatch)
+
+		h.rotateConcurrently(created.Account.ID)
+		_, err = h.service.ReplaceCredential(ctx, saOperator, h.serviceID, created.Account.ID, next, 1)
+		require.ErrorIs(t, err, ports.ErrServiceAccountVersionMismatch)
+		assert.Equal(t, "SHA256:rotated", h.repo.accounts[created.Account.ID].Summary.Fingerprint)
+
+		_, err = h.service.ReplaceCredential(ctx, saOperator, h.other, created.Account.ID, next, 1)
+		require.True(t, ports.IsNotFoundErr(err))
+		assert.Empty(t, h.eventRecords(t, "service.service_account."))
+	})
+
+	t.Run("an encryption failure stores nothing", func(t *testing.T) {
+		h := newSAHarness(t)
+		created := h.create(t, "a", h.token(t, "k", h.now.Add(time.Hour)))
+		h.resetLogs()
+		h.encryption.err = errors.New("kms: secret detail")
+
+		_, err := h.service.ReplaceCredential(ctx, saOperator, h.serviceID, created.Account.ID, *credentialInput(h.token(t, "k2", h.now.Add(time.Hour))), 1)
+
+		require.Error(t, err)
+		stored := h.repo.accounts[created.Account.ID]
+		assert.Equal(t, int64(1), stored.Version)
+		assert.Equal(t, created.Account.Summary, stored.Summary)
+		records := h.eventRecords(t, "service.service_account.")
+		require.Len(t, records, 1)
+		assert.Equal(t, "service.service_account.write_failed", records[0]["event"])
+		assert.Equal(t, "credential_write", records[0]["operation"])
+		assert.Equal(t, "encryption", records[0]["error_kind"])
+		assert.NotContains(t, h.logs.String(), "secret detail")
 	})
 }
 
@@ -1196,6 +1229,16 @@ func TestServiceAccountService_ReadFailureDuringWriteLogsWriteFailedOnce(t *test
 		_, _, err := h.service.Update(ctx, saOperator, h.serviceID, created.Account.ID, ServiceAccountUpdate{Scopes: []string{"read", "write"}})
 		require.ErrorIs(t, err, down)
 		assertOneWriteFailed(t, h, "update")
+	})
+
+	t.Run("credential write whose read fails", func(t *testing.T) {
+		h := newSAHarness(t)
+		created := h.create(t, "a", h.token(t, "k", h.now.Add(time.Hour)))
+		h.resetLogs()
+		h.repo.getErr = down
+		_, err := h.service.ReplaceCredential(ctx, saOperator, h.serviceID, created.Account.ID, *credentialInput(h.token(t, "k2", h.now.Add(time.Hour))), 1)
+		require.ErrorIs(t, err, down)
+		assertOneWriteFailed(t, h, "credential_write")
 	})
 
 	t.Run("delete whose read fails", func(t *testing.T) {

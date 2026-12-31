@@ -133,12 +133,13 @@ func applyClientIDChanges(request, changes map[string]any) {
 	}
 }
 
-// replace sends a full replacement built from the last accepted request of the service. It omits
+// replace sends a configuration write built from the last accepted request of the service. It omits
 // protected_resources unless a change supplies them, so the stored set is kept without If-Match.
 func (j *clientIDJourney) replace(serviceID id.ServiceID, changes map[string]any, headers map[string]string) (int, map[string]any) {
 	GinkgoHelper()
 	request := maps.Clone(j.requests[serviceID])
 	delete(request, "protected_resources")
+	delete(request, "credential")
 	applyClientIDChanges(request, changes)
 	encoded, err := json.Marshal(request)
 	Expect(err).NotTo(HaveOccurred())
@@ -164,11 +165,33 @@ func (j *clientIDJourney) mustReplace(serviceID id.ServiceID, changes map[string
 	return body
 }
 
-// changeStoredClientID replaces the stored client ID and supplies the secret that a new
-// confidential client ID requires.
+// writeCredential states the complete credential of a service under the given ETag.
+func (j *clientIDJourney) writeCredential(serviceID id.ServiceID, etag string, credential map[string]any) (int, map[string]any) {
+	GinkgoHelper()
+	response, err := j.WriteCredential(serviceID.String(), etag, credential)
+	Expect(err).NotTo(HaveOccurred())
+	body, err := response.Object()
+	Expect(err).NotTo(HaveOccurred())
+	return response.StatusCode, body
+}
+
+// mustWriteCredential replaces the credential under the current ETag and returns its metadata.
+func (j *clientIDJourney) mustWriteCredential(serviceID id.ServiceID, credential map[string]any) map[string]any {
+	GinkgoHelper()
+	_, etag := j.readService(serviceID)
+	status, body := j.writeCredential(serviceID, etag, credential)
+	Expect(status).To(Equal(http.StatusOK), "credential write response: %v", body)
+	return body
+}
+
+// storedClientCredential states a stored confidential client with the rotated secret.
+func storedClientCredential(clientID string) map[string]any {
+	return map[string]any{"credential_source": "stored", "client_id": clientID, "client_secret": fixtures.RotatedCredentialSecret}
+}
+
 func (j *clientIDJourney) changeStoredClientID(serviceID id.ServiceID, clientID string) map[string]any {
 	GinkgoHelper()
-	body := j.mustReplace(serviceID, map[string]any{"client_id": clientID, "client_secret": fixtures.RotatedCredentialSecret})
+	body := j.mustWriteCredential(serviceID, storedClientCredential(clientID))
 	Expect(body).To(HaveKeyWithValue("client_id", clientID))
 	return body
 }

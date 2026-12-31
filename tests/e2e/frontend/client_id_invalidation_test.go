@@ -32,11 +32,15 @@ var _ = Describe("Client-ID session invalidation on the sessions page", Label("c
 		sessionsPage *pages.SessionsPage
 	)
 
-	adminJSON := func(method, path string, body any) map[string]any {
+	adminJSON := func(method, path, ifMatch string, body any) map[string]any {
 		GinkgoHelper()
 		encoded, err := json.Marshal(body)
 		Expect(err).NotTo(HaveOccurred())
-		response, err := admin.DirectRequest(method, path, principal, map[string]string{"Content-Type": "application/json"}, bytes.NewReader(encoded))
+		headers := map[string]string{"Content-Type": "application/json"}
+		if ifMatch != "" {
+			headers["If-Match"] = ifMatch
+		}
+		response, err := admin.DirectRequest(method, path, principal, headers, bytes.NewReader(encoded))
 		Expect(err).NotTo(HaveOccurred())
 		decoded, err := helpers.CredentialResponseObject(response)
 		Expect(err).NotTo(HaveOccurred())
@@ -63,7 +67,7 @@ var _ = Describe("Client-ID session invalidation on the sessions page", Label("c
 		serviceBody = fixtures.CredentialServiceRequest("acme-crm", upstream.URL(), "stored")
 		serviceBody["display_name"] = serviceName
 		serviceBody["protected_resources"] = []string{upstream.URL() + "/resource/acme-crm"}
-		created := adminJSON(http.MethodPost, "/api/services", serviceBody)
+		created := adminJSON(http.MethodPost, "/api/services", "", serviceBody)
 		serviceID = created["id"].(string)
 
 		By("connecting the service with client ID A through the provider")
@@ -80,10 +84,11 @@ var _ = Describe("Client-ID session invalidation on the sessions page", Label("c
 		Expect(connected.Header.Get("Location")).NotTo(ContainSubstring("error="))
 
 		By("changing the service's client ID to B through the Admin API")
-		delete(serviceBody, "protected_resources")
-		serviceBody["client_id"] = fixtures.AlternateCredentialClientID
-		serviceBody["client_secret"] = fixtures.RotatedCredentialSecret
-		Expect(adminJSON(http.MethodPut, "/api/services/"+serviceID, serviceBody)).To(HaveKeyWithValue("client_id", fixtures.AlternateCredentialClientID))
+		Expect(adminJSON(http.MethodPut, "/api/services/"+serviceID+"/credential", `"1"`, map[string]any{
+			"credential_source": "stored",
+			"client_id":         fixtures.AlternateCredentialClientID,
+			"client_secret":     fixtures.RotatedCredentialSecret,
+		})).To(HaveKeyWithValue("client_id", fixtures.AlternateCredentialClientID))
 
 		sessionsPage = pages.NewSessionsPage(GetTestPage(), broker.BaseURL())
 	})

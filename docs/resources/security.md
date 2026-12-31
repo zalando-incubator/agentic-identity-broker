@@ -32,8 +32,11 @@ See [Encryption](/docs/concepts/encryption) for the full model and
 
 - Provider client secrets are **encrypted before storage**. A secret value is plaintext or
   ciphertext. The type system prevents storage of a plaintext secret.
-- Secrets are **always redacted in API responses.** A service response contains `REDACTED`
-  instead of its client secret. The API never returns the secret.
+- Secrets are **never in API responses.** A service response states whether a client secret is
+  stored and when the credential last changed. It contains no secret and no placeholder.
+- Secrets have **their own write.** A service update cannot change a client secret or send it
+  to another token endpoint. Only a request to the `credential` resource can, and it must state
+  the complete credential.
 - Broker-issued agent credentials are shown **once**, at creation or rotation. The broker
   stores a hash of each credential. The API can later return credential metadata, but not
   the secret.

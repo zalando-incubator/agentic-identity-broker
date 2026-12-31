@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -224,9 +225,7 @@ var _ = Describe("Explicit OAuth2 credential-source selection", Label("oauth2-se
 			It("US1-S7 creates and reads filesystem mode without inline fields or stored file values", func() {
 				expectRepresentation := func(body map[string]any) {
 					GinkgoHelper()
-					Expect(body).To(HaveKeyWithValue("credential_source", "filesystem"))
-					Expect(body).NotTo(HaveKey("client_id"))
-					Expect(body).NotTo(HaveKey("client_secret"))
+					expectFilesystemCredential(body)
 					encoded, err := json.Marshal(body)
 					Expect(err).NotTo(HaveOccurred())
 					for _, value := range []string{fixtures.CredentialClientID, fixtures.CredentialClientSecret, binding["client_id_file"], binding["client_secret_file"]} {
@@ -357,7 +356,7 @@ var _ = Describe("Explicit OAuth2 credential-source selection", Label("oauth2-se
 						Expect(j.Upstream.GetAuthorizationRequestCount()).To(Equal(authorizationCount))
 						Expect(j.Upstream.GetTokenRequests()).To(HaveLen(tokenCount))
 					}
-					Expect(readService(j, serviceID)).To(HaveKeyWithValue("credential_source", "filesystem"))
+					expectFilesystemCredential(readService(j, serviceID))
 					Expect(record(j, serviceID)).To(Equal(before))
 					Expect(*session(j, serviceID)).To(Equal(beforeSession))
 				}
@@ -404,25 +403,25 @@ var _ = Describe("Explicit OAuth2 credential-source selection", Label("oauth2-se
 					omitSource                bool
 				}{
 					{http.MethodPost, fmt.Sprintf("mixed-rejected-%d", index), "/api/services", false},
-					{http.MethodPut, "stored-original", "/api/services/" + serviceID.String(), false},
-					{http.MethodPut, "filesystem-original", "/api/services/" + filesystemID.String(), false},
-					{http.MethodPut, "filesystem-original", "/api/services/" + filesystemID.String(), true},
+					{http.MethodPut, "stored-original", serviceID.String(), false},
+					{http.MethodPut, "filesystem-original", filesystemID.String(), false},
+					{http.MethodPut, "filesystem-original", filesystemID.String(), true},
 				} {
 					method, canonicalID, path := target.method, target.canonicalID, target.path
 					request := fixtures.CredentialServiceRequest(canonicalID, journey.Upstream.URL(), "filesystem")
 					request["display_name"] = "Must not replace the existing service"
 					request["protected_resources"] = []string{journey.Upstream.URL() + "/resource/" + canonicalID}
-					if method == http.MethodPut {
-						delete(request, "protected_resources")
-					}
 					if target.omitSource {
-						delete(request, "credential_source")
+						delete(credentialOf(request), "credential_source")
 					}
-					for key, value := range inline {
-						request[key] = value
+					maps.Copy(credentialOf(request), inline)
+					var response *http.Response
+					if method == http.MethodPost {
+						response, err = journey.AdminJSON(method, path, request)
+						Expect(err).NotTo(HaveOccurred())
+					} else {
+						response = replaceServiceCredential(journey.Admin, journey.Principal, path, credentialOf(request))
 					}
-					response, err := journey.AdminJSON(method, path, request)
-					Expect(err).NotTo(HaveOccurred())
 					Expect(response.Body.Close()).To(Succeed())
 					Expect(response.StatusCode).To(Equal(http.StatusBadRequest), "%s variant %d: %v", method, index, inline)
 					Expect(record(journey, serviceID)).To(Equal(before))

@@ -29,25 +29,23 @@ func excludedCredentialSourceEntity(serviceID id.ServiceID, mode string, source 
 	case "public":
 		entity.TokenEndpointAuthMethod = model.TokenEndpointAuthMethodNone
 		entity.Secret = model.NewAbsentSecret()
-		entity.ClientSecretProvided = false
 	case "cimd":
 		entity.TokenEndpointAuthMethod = model.TokenEndpointAuthMethodPrivateKeyJWT
 		entity.ClientID = ""
 		entity.ClientIDProvided = false
 		entity.Secret = model.NewAbsentSecret()
-		entity.ClientSecretProvided = false
 	case "google":
 		entity.Flavor = model.OAuth2FlavorGoogle
 		entity.ClientID = ""
 		entity.ClientIDProvided = false
 		entity.Secret = model.NewPlaintextSecret(credentialSourceGoogleDocument)
 		entity.IssuerURI = ""
-		entity.Discovery.EnableDiscovery = false
+		entity.Endpoints = model.OAuth2Endpoints{}
 	}
 	return entity
 }
 
-func TestCredentialSourceExcludedStoredModesRetainRegistrationAndUpdateBehavior(t *testing.T) {
+func TestCredentialSourceExcludedStoredModesKeepTheirCredentialOnAConfigurationWrite(t *testing.T) {
 	for _, mode := range []string{"public", "cimd", "google"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
@@ -60,10 +58,9 @@ func TestCredentialSourceExcludedStoredModesRetainRegistrationAndUpdateBehavior(
 			assert.Equal(t, model.CredentialSourceStored, before.CredentialSource)
 			assert.False(t, before.CredentialSourceTransitioned)
 
-			update := excludedCredentialSourceEntity(entity.ID, mode, "")
+			update := configurationOf(before)
 			update.DisplayName = "Excluded metadata replacement"
-			update.ProtectedResources = nil
-			require.NoError(t, fixture.service.Update(ctx, update, nil))
+			require.NoError(t, fixture.service.UpdateConfiguration(ctx, update, model.ServiceCredentialEcho{}, nil))
 			after := persistedCredentialSource(t, fixture, entity.ID)
 			assert.Equal(t, model.CredentialSourceStored, after.CredentialSource)
 			assert.False(t, after.CredentialSourceTransitioned)
@@ -93,9 +90,9 @@ func TestCredentialSourceExcludedStoredModesRetainRegistrationAndUpdateBehavior(
 	}
 }
 
-// T052: a filesystem selector must reject otherwise valid excluded-mode
+// A filesystem selector must reject otherwise valid excluded-mode
 // requests, rather than accidentally relying on an unrelated invalid field.
-func TestCredentialSourceExcludedFilesystemCreateAndUpdateAreRejectedWithoutMutation(t *testing.T) {
+func TestCredentialSourceExcludedFilesystemCreateIsRejected(t *testing.T) {
 	for _, mode := range []string{"public", "cimd", "google"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
@@ -109,48 +106,6 @@ func TestCredentialSourceExcludedFilesystemCreateAndUpdateAreRejectedWithoutMuta
 			assert.Zero(t, fixture.crypto.encryptCalls)
 			assert.Zero(t, fixture.keys.calls)
 			assert.Zero(t, readiness.calls, "unsupported source must fail before CIMD publication readiness")
-
-			existing := excludedCredentialSourceEntity(invalid.ID, mode, model.CredentialSourceStored)
-			require.NoError(t, fixture.service.Create(ctx, existing))
-			before := persistedCredentialSource(t, fixture, existing.ID)
-			invalid = excludedCredentialSourceEntity(existing.ID, mode, model.CredentialSourceFilesystem)
-			invalid.DisplayName = "Rejected excluded replacement"
-			invalid.ProtectedResources = []string{"https://api.example/rejected"}
-			encryptCalls, decryptCalls, keyCalls, readinessCalls := fixture.crypto.encryptCalls, fixture.crypto.decryptCalls, fixture.keys.calls, readiness.calls
-
-			require.Error(t, fixture.service.Update(ctx, invalid, &before.Version))
-
-			assert.Zero(t, fixture.repo.updates)
-			assert.Equal(t, encryptCalls, fixture.crypto.encryptCalls)
-			assert.Equal(t, decryptCalls, fixture.crypto.decryptCalls)
-			assert.Equal(t, keyCalls, fixture.keys.calls)
-			assert.Equal(t, readinessCalls, readiness.calls)
-			assertCredentialSourceUnchanged(t, fixture, before)
-		})
-	}
-}
-
-func TestCredentialSourceFilesystemCannotBecomeExcludedThroughOmittedSelector(t *testing.T) {
-	for _, mode := range []string{"public", "cimd", "google"} {
-		t.Run(mode, func(t *testing.T) {
-			ctx := context.Background()
-			fixture := newCredentialSourceFixture(t)
-			readiness := &credentialSourceCIMDReadiness{}
-			fixture.service.WithCIMDPublicURL("https://broker.example").WithCIMDKeyReadiness(readiness)
-			entity := credentialSourceEntity(id.NewServiceID(), model.CredentialSourceFilesystem)
-			require.NoError(t, fixture.service.Create(ctx, entity))
-			before := persistedCredentialSource(t, fixture, entity.ID)
-			update := excludedCredentialSourceEntity(entity.ID, mode, "")
-			update.DisplayName = "Rejected auth-mode replacement"
-			update.ProtectedResources = []string{"https://api.example/rejected"}
-
-			require.Error(t, fixture.service.Update(ctx, update, &before.Version))
-
-			assert.Zero(t, fixture.repo.updates)
-			assert.Zero(t, fixture.crypto.encryptCalls)
-			assert.Zero(t, fixture.crypto.decryptCalls)
-			assert.Zero(t, readiness.calls)
-			assertCredentialSourceUnchanged(t, fixture, before)
 		})
 	}
 }

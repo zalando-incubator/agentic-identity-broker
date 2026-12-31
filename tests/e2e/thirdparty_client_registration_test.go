@@ -43,19 +43,21 @@ var _ = Describe("Third-party client registration compatibility", func() {
 			},
 			"scopes": []map[string]any{{"scope_value": "profile", "description": "Read profile"}},
 		}
+		credential := map[string]any{"credential_source": "stored"}
 		if registration != "" {
-			request["client_registration"] = registration
+			credential["client_registration"] = registration
 		}
 		switch method {
 		case "private_key_jwt":
-			request["token_endpoint_auth_method"] = method
+			credential["token_endpoint_auth_method"] = method
 		case "none":
-			request["token_endpoint_auth_method"] = method
-			request["client_id"] = "static-public-client"
+			credential["token_endpoint_auth_method"] = method
+			credential["client_id"] = "static-public-client"
 		default:
-			request["client_id"] = "static-confidential-client"
-			request["client_secret"] = "static-confidential-secret"
+			credential["client_id"] = "static-confidential-client"
+			credential["client_secret"] = "static-confidential-secret"
 		}
+		request["credential"] = credential
 		return request
 	}
 
@@ -138,22 +140,27 @@ var _ = Describe("Third-party client registration compatibility", func() {
 			request := requestFor(mode.method, mode.registration)
 			created := create(request)
 			serviceID := created["id"].(string)
-			clientID := request["client_id"]
+			clientID := credentialOf(request)["client_id"]
 			if mode.registration == "cimd" {
 				clientID = fixtures.CIMDEndUserPublicURL + "/.well-known/oauth-client/" + serviceID
 			}
-			Expect(created).To(HaveKeyWithValue("client_registration", mode.registration))
-			Expect(created).To(HaveKeyWithValue("client_id", clientID))
+			Expect(credentialOf(created)).To(HaveKeyWithValue("client_registration", mode.registration))
+			Expect(credentialOf(created)).To(HaveKeyWithValue("client_id", clientID))
 			request["display_name"] = "Replaced " + mode.registration + " " + mode.method
+			rewritten := replaceServiceCredential(admin, principal, serviceID, credentialOf(request))
+			Expect(rewritten.StatusCode).To(Equal(http.StatusOK))
+			Expect(rewritten.Body.Close()).To(Succeed())
+			delete(request, "credential")
 			replaced := send(http.MethodPut, "/api/services/"+serviceID, request)
 			Expect(replaced.StatusCode).To(Equal(http.StatusOK))
-			Expect(decodeJSON[map[string]any](replaced)).To(And(
+			service := decodeJSON[map[string]any](replaced)
+			Expect(service).To(HaveKeyWithValue("display_name", request["display_name"]))
+			Expect(credentialOf(service)).To(And(
 				HaveKeyWithValue("client_registration", mode.registration),
 				HaveKeyWithValue("client_id", clientID),
-				HaveKeyWithValue("display_name", request["display_name"]),
 			))
-			Expect(read(serviceID)).To(HaveKeyWithValue("client_registration", mode.registration))
-			Expect(list()[serviceID]).To(And(
+			Expect(credentialOf(read(serviceID))).To(HaveKeyWithValue("client_registration", mode.registration))
+			Expect(credentialOf(list()[serviceID])).To(And(
 				HaveKeyWithValue("client_registration", mode.registration),
 				HaveKeyWithValue("client_id", clientID),
 			))
@@ -183,26 +190,29 @@ var _ = Describe("Third-party client registration compatibility", func() {
 		for _, candidate := range cases {
 			request := requestFor("none", candidate.registration)
 			if candidate.omitted {
-				delete(request, "token_endpoint_auth_method")
+				delete(credentialOf(request), "token_endpoint_auth_method")
 			} else {
-				request["token_endpoint_auth_method"] = candidate.method
+				credentialOf(request)["token_endpoint_auth_method"] = candidate.method
 			}
 			if candidate.registration == "cimd" || candidate.method == "private_key_jwt" {
-				delete(request, "client_id")
+				delete(credentialOf(request), "client_id")
 			}
 			request["issuer_uri"] = provider.URL
 			request["discovery"] = map[string]any{"enable_discovery": true, "metadata_url": provider.URL + "/.well-known/oauth-authorization-server"}
 			delete(request, "endpoints")
-			for _, operation := range []struct{ method, path string }{
-				{http.MethodPost, "/api/services"}, {http.MethodPut, "/api/services/" + serviceID},
+			for _, write := range []func() *http.Response{
+				func() *http.Response { return send(http.MethodPost, "/api/services", request) },
+				func() *http.Response {
+					return replaceServiceCredential(admin, principal, serviceID, credentialOf(request))
+				},
 			} {
-				response := send(operation.method, operation.path, request)
+				response := write()
 				Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 				failure := decodeJSON[map[string]any](response)
 				Expect(failure).To(HaveKeyWithValue("error", "validation failed"))
 				Expect(failure["message"]).To(ContainSubstring("client_registration"))
 				Expect(traffic.Load()).To(BeZero())
-				Expect(read(serviceID)).To(HaveKeyWithValue("client_registration", "static"))
+				Expect(credentialOf(read(serviceID))).To(HaveKeyWithValue("client_registration", "static"))
 				Expect(list()).To(HaveLen(1))
 			}
 		}
@@ -220,15 +230,15 @@ var _ = Describe("Third-party client registration compatibility", func() {
 			request := requestFor(mode.method, "")
 			created := create(request)
 			serviceID := created["id"].(string)
-			Expect(created).To(HaveKeyWithValue("client_registration", mode.expected))
+			Expect(credentialOf(created)).To(HaveKeyWithValue("client_registration", mode.expected))
 			if mode.method == "none" {
-				Expect(created).To(HaveKeyWithValue("client_id", "static-public-client"))
+				Expect(credentialOf(created)).To(HaveKeyWithValue("client_id", "static-public-client"))
 			}
-			replaced := send(http.MethodPut, "/api/services/"+serviceID, request)
+			replaced := replaceServiceCredential(admin, principal, serviceID, credentialOf(request))
 			Expect(replaced.StatusCode).To(Equal(http.StatusOK))
 			Expect(decodeJSON[map[string]any](replaced)).To(HaveKeyWithValue("client_registration", mode.expected))
-			Expect(read(serviceID)).To(HaveKeyWithValue("client_registration", mode.expected))
-			Expect(list()[serviceID]).To(HaveKeyWithValue("client_registration", mode.expected))
+			Expect(credentialOf(read(serviceID))).To(HaveKeyWithValue("client_registration", mode.expected))
+			Expect(credentialOf(list()[serviceID])).To(HaveKeyWithValue("client_registration", mode.expected))
 		}
 	})
 
@@ -244,20 +254,23 @@ var _ = Describe("Third-party client registration compatibility", func() {
 		serviceID := created["id"].(string)
 		for _, value := range []any{nil, "", "unknown"} {
 			request := requestFor("none", "")
-			request["client_registration"] = value
+			credentialOf(request)["client_registration"] = value
 			request["issuer_uri"] = provider.URL
 			request["discovery"] = map[string]any{"enable_discovery": true, "metadata_url": provider.URL + "/.well-known/oauth-authorization-server"}
 			delete(request, "endpoints")
-			for _, operation := range []struct{ method, path string }{
-				{http.MethodPost, "/api/services"}, {http.MethodPut, "/api/services/" + serviceID},
+			for _, write := range []func() *http.Response{
+				func() *http.Response { return send(http.MethodPost, "/api/services", request) },
+				func() *http.Response {
+					return replaceServiceCredential(admin, principal, serviceID, credentialOf(request))
+				},
 			} {
-				response := send(operation.method, operation.path, request)
+				response := write()
 				Expect(response.StatusCode).To(Equal(http.StatusBadRequest))
 				failure := decodeJSON[map[string]any](response)
 				Expect(failure).To(HaveKeyWithValue("error", "validation failed"))
 				Expect(failure["message"]).To(ContainSubstring("client_registration"))
 				Expect(traffic.Load()).To(BeZero())
-				Expect(read(serviceID)).To(HaveKeyWithValue("client_registration", "static"))
+				Expect(credentialOf(read(serviceID))).To(HaveKeyWithValue("client_registration", "static"))
 				Expect(list()).To(HaveLen(1))
 			}
 		}
@@ -303,15 +316,15 @@ var _ = Describe("Third-party client registration compatibility", func() {
 			Expect(listed).To(HaveLen(3))
 			for index, serviceID := range legacy {
 				for _, reported := range []map[string]any{read(serviceID), listed[serviceID]} {
-					Expect(reported).To(And(
+					Expect(credentialOf(reported)).To(And(
 						HaveKeyWithValue("client_registration", expected[index].registration),
 						HaveKeyWithValue("client_id", expected[index].clientID),
 					))
-					Expect(reported).To(HaveKey("token_endpoint_auth_method"))
+					Expect(credentialOf(reported)).To(HaveKey("token_endpoint_auth_method"))
 					if expected[index].method == nil {
-						Expect(reported["token_endpoint_auth_method"]).To(BeNil())
+						Expect(credentialOf(reported)["token_endpoint_auth_method"]).To(BeNil())
 					} else {
-						Expect(reported).To(HaveKeyWithValue("token_endpoint_auth_method", expected[index].method))
+						Expect(credentialOf(reported)).To(HaveKeyWithValue("token_endpoint_auth_method", expected[index].method))
 					}
 				}
 				session, err := storage.UserSessions().FindByPrincipalAndService(context.Background(), id.Principal(principal), id.MustParseServiceID(serviceID))
@@ -355,9 +368,9 @@ var _ = Describe("Third-party client registration compatibility", func() {
 				defer func() { Expect(storageFactory.CloseStorage(separateStorage)).To(Succeed()) }()
 				defer selectionAdmin.Close()
 				request := map[string]any{
-					"display_name":        "Discovered registration",
-					"discovery":           map[string]any{"enable_discovery": true, "resource_url": selection.scenario.ResourceURL},
-					"client_registration": selection.registration,
+					"display_name": "Discovered registration",
+					"discovery":    map[string]any{"enable_discovery": true, "resource_url": selection.scenario.ResourceURL},
+					"credential":   map[string]any{"client_registration": selection.registration},
 				}
 				encoded, err := json.Marshal(request)
 				Expect(err).NotTo(HaveOccurred())
@@ -366,7 +379,7 @@ var _ = Describe("Third-party client registration compatibility", func() {
 				Expect(rejected.StatusCode).To(Equal(http.StatusBadRequest))
 				failure := decodeJSON[map[string]any](rejected)
 				Expect(failure).To(HaveKeyWithValue("error", "validation failed"))
-				Expect(failure["message"]).To(ContainSubstring("client_registration"))
+				Expect(failure["message"]).To(ContainSubstring("credential must be absent"))
 				Expect(provider.Calls()).To(BeEmpty())
 				unchanged, err := selectionAdmin.AuthenticatedGET("/api/services", principal)
 				Expect(err).NotTo(HaveOccurred())
@@ -378,7 +391,7 @@ var _ = Describe("Third-party client registration compatibility", func() {
 					Expect(key.StatusCode).To(Equal(http.StatusCreated))
 					Expect(key.Body.Close()).To(Succeed())
 				}
-				delete(request, "client_registration")
+				delete(request, "credential")
 				encoded, err = json.Marshal(request)
 				Expect(err).NotTo(HaveOccurred())
 				created, err := selectionAdmin.AuthenticatedPOST("/api/services", principal, "application/json", bytes.NewReader(encoded))
@@ -386,26 +399,26 @@ var _ = Describe("Third-party client registration compatibility", func() {
 				Expect(created.StatusCode).To(Equal(http.StatusCreated))
 				Expect(provider.Calls()).NotTo(BeEmpty())
 				service := decodeJSON[map[string]any](created)
-				Expect(service).To(And(
+				Expect(credentialOf(service)).To(And(
 					HaveKeyWithValue("client_registration", selection.registration),
 					HaveKeyWithValue("token_endpoint_auth_method", selection.method),
 				))
 				Expect(service["discovery"]).To(HaveKeyWithValue("client_method", selection.clientMethod))
 				if selection.clientMethod == "cimd" {
-					Expect(service).To(HaveKeyWithValue("client_id", fixtures.CIMDEndUserPublicURL+"/.well-known/oauth-client/"+service["id"].(string)))
+					Expect(credentialOf(service)).To(HaveKeyWithValue("client_id", fixtures.CIMDEndUserPublicURL+"/.well-known/oauth-client/"+service["id"].(string)))
 					Expect(provider.RegistrationCount()).To(BeZero())
 				} else {
-					Expect(service).To(HaveKeyWithValue("client_id", "dcr-client-123"))
+					Expect(credentialOf(service)).To(HaveKeyWithValue("client_id", "dcr-client-123"))
 					Expect(provider.RegistrationCount()).To(Equal(1))
 				}
 				get, err := selectionAdmin.AuthenticatedGET("/api/services/"+service["id"].(string), principal)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(get.StatusCode).To(Equal(http.StatusOK))
-				Expect(decodeJSON[map[string]any](get)).To(HaveKeyWithValue("client_registration", selection.registration))
+				Expect(credentialOf(decodeJSON[map[string]any](get))).To(HaveKeyWithValue("client_registration", selection.registration))
 				listed, err := selectionAdmin.AuthenticatedGET("/api/services", principal)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(listed.StatusCode).To(Equal(http.StatusOK))
-				Expect(decodeJSON[[]map[string]any](listed)).To(ContainElement(HaveKeyWithValue("client_registration", selection.registration)))
+				Expect(decodeJSON[[]map[string]any](listed)).To(ContainElement(HaveKeyWithValue("credential", HaveKeyWithValue("client_registration", selection.registration))))
 			}()
 		}
 	})

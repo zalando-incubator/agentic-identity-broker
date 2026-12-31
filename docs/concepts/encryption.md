@@ -24,8 +24,8 @@ Two kinds of sensitive material live in the broker's storage:
   provider access.
 - **Service secrets** — The `client_secret` for each registered third-party service.
 
-The broker encrypts both values before storage. The API redacts both values. A service read
-returns `REDACTED` instead of its client secret. Plaintext exists only in the broker while it
+The broker encrypts both values before storage. The API returns neither value. A service read
+states only whether a client secret is stored. Plaintext exists only in the broker while it
 uses the value.
 
 ## Envelope encryption, plainly
@@ -94,8 +94,8 @@ The broker treats encryption as a hard boundary:
   an error. The broker does not store or return plaintext.
 - **Mandatory at startup.** Without an encryption backend, the broker does not start. A
   deployment cannot run without encryption.
-- **Redacted on read.** The API returns secrets as `REDACTED`. It does not return plaintext
-  to an administrator.
+- **Never returned.** An API response contains no secret, not even for an administrator. An
+  administrator replaces a secret with a credential write, and does not need the old one.
 
 ## Related
 

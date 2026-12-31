@@ -39,8 +39,9 @@ import (
 // authentication.
 type countingServiceAccountRepo struct {
 	ports.ServiceAccountRepository
-	calls   int
-	readErr error
+	calls    int
+	readErr  error
+	writeErr error
 }
 
 func (r *countingServiceAccountRepo) Create(ctx context.Context, a *model.ServiceAccount) error {
@@ -74,6 +75,9 @@ func (r *countingServiceAccountRepo) ListByService(ctx context.Context, s id.Ser
 
 func (r *countingServiceAccountRepo) Update(ctx context.Context, a *model.ServiceAccount, v *int64) error {
 	r.calls++
+	if r.writeErr != nil {
+		return r.writeErr
+	}
 	return r.ServiceAccountRepository.Update(ctx, a, v)
 }
 
@@ -140,6 +144,8 @@ func newSAHandlerHarness(t *testing.T) *saHandlerHarness {
 		r.Put("/{service-account-id}", handler.Update)
 		r.Delete("/{service-account-id}", handler.Delete)
 		r.Get("/{service-account-id}/status", handler.Status)
+		r.Get("/{service-account-id}/credential", handler.GetCredential)
+		r.Put("/{service-account-id}/credential", handler.ReplaceCredential)
 	})
 	h.router = router
 	return h
@@ -331,7 +337,7 @@ func TestServiceAccountsHandler_NotFound(t *testing.T) {
 func TestServiceAccountsHandler_RequestBodyLimits(t *testing.T) {
 	h := newSAHandlerHarness(t)
 	jwt := h.jwt(t, "k", time.Now().Add(time.Hour))
-	oversized := `{"canonical_id":"a","kind":"jwt_bearer","scopes":["read"],"credential":{"format":"signed_jwt","jwt":"` + strings.Repeat("a", serviceAccountMaxBodyBytes) + `"}}`
+	oversized := `{"canonical_id":"a","kind":"jwt_bearer","scopes":["read"],"credential":{"format":"signed_jwt","jwt":"` + strings.Repeat("a", credentialMaxBodyBytes) + `"}}`
 	for name, body := range map[string]string{
 		"over 512 KiB":                   oversized,
 		"unknown member":                 `{"canonical_id":"a","kind":"jwt_bearer","scopes":["read"],"credentials":{"format":"signed_jwt","jwt":"` + jwt + `"}}`,
@@ -420,24 +426,22 @@ func TestServiceAccountsHandler_Update(t *testing.T) {
 	invalidAndStale := h.do(t, http.MethodPut, path, saTestOperator, map[string]string{"If-Match": `"9"`}, `{"scopes":[]}`)
 	assertErrorBody(t, invalidAndStale, http.StatusBadRequest, "validation failed", "scopes must be a non-empty list of unique, non-empty values")
 
-	jwt := h.jwt(t, "2026-12", time.Now().Add(2*time.Hour))
-	rotated := h.do(t, http.MethodPut, path, saTestOperator, map[string]string{"If-Match": `"1"`},
-		`{"scopes":["write","read"],"credential":{"format":"signed_jwt","jwt":"`+jwt+`"}}`)
-	require.Equal(t, http.StatusOK, rotated.Code, rotated.Body.String())
-	assert.Equal(t, `"2"`, rotated.Header().Get("ETag"))
-	body := decodeObject(t, rotated)
+	changed := h.do(t, http.MethodPut, path, saTestOperator, map[string]string{"If-Match": `"1"`},
+		`{"scopes":["write","read"]}`)
+	require.Equal(t, http.StatusOK, changed.Code, changed.Body.String())
+	assert.Equal(t, `"2"`, changed.Header().Get("ETag"))
+	body := decodeObject(t, changed)
 	assert.Equal(t, created["id"], body["id"])
 	assert.Equal(t, []any{"read", "write"}, body["scopes"])
-	assert.Equal(t, model.CredentialFingerprint(jwt), body["credential_summary"].(map[string]any)["fingerprint"])
+	assert.Equal(t, created["credential_summary"], body["credential_summary"], "a configuration write keeps the credential")
 
 	for name, tc := range map[string]struct {
 		body, message string
 	}{
-		"missing scopes":  {`{"canonical_id":"platform-triage-bot"}`, "scopes must be a non-empty list of unique, non-empty values"},
-		"null credential": {`{"scopes":["read"],"credential":null}`, "credential must not be null"},
-		"null canonical":  {`{"scopes":["read"],"canonical_id":null}`, "canonical_id must not be null"},
-		"null kind":       {`{"scopes":["read"],"kind":null}`, "kind must not be null"},
-		"kind changed":    {`{"scopes":["read"],"kind":"client_credentials"}`, "kind must be jwt_bearer"},
+		"missing scopes": {`{"canonical_id":"platform-triage-bot"}`, "scopes must be a non-empty list of unique, non-empty values"},
+		"null canonical": {`{"scopes":["read"],"canonical_id":null}`, "canonical_id must not be null"},
+		"null kind":      {`{"scopes":["read"],"kind":null}`, "kind must not be null"},
+		"kind changed":   {`{"scopes":["read"],"kind":"client_credentials"}`, "kind must be jwt_bearer"},
 	} {
 		w := h.do(t, http.MethodPut, path, saTestOperator, nil, tc.body)
 		require.Equal(t, http.StatusBadRequest, w.Code, name)
@@ -451,7 +455,144 @@ func TestServiceAccountsHandler_Update(t *testing.T) {
 	require.Equal(t, http.StatusOK, renamed.Code)
 	assert.Equal(t, `"3"`, renamed.Header().Get("ETag"))
 	assert.Equal(t, http.StatusNotFound, h.do(t, http.MethodGet, path, saTestOperator, nil, "").Code)
-	h.assertNoCredential(t, unchanged, stale, rotated, conflict, renamed)
+	h.assertNoCredential(t, unchanged, stale, changed, conflict, renamed)
+}
+
+const accountCredentialHint = "credential is not accepted here; use PUT /api/services/{service-id}/service-accounts/{service-account-id}/credential"
+
+func TestServiceAccountsHandler_UpdateRefusesACredential(t *testing.T) {
+	h := newSAHandlerHarness(t)
+	created, _ := h.create(t, "platform-triage-bot")
+	path := h.path(h.serviceID.String(), "/"+created["id"].(string))
+	h.logs.Reset()
+	for name, submitted := range submittedValues {
+		t.Run(name, func(t *testing.T) {
+			calls := h.repo.calls
+			w := h.do(t, http.MethodPut, path, saTestOperator, nil, `{"scopes":["admin"],"credential":`+submitted+`}`)
+			assertErrorBody(t, w, http.StatusBadRequest, "validation failed", accountCredentialHint)
+			assert.Equal(t, calls, h.repo.calls, "a UUID path needs no repository call")
+			assert.NotContains(t, w.Body.String()+h.logs.String(), credentialSentinel)
+		})
+	}
+	unknown := h.do(t, http.MethodPut, path, saTestOperator, nil, `{"scopes":["admin"],"credentials":{}}`)
+	assertErrorBody(t, unknown, http.StatusBadRequest, "invalid request body", invalidStrictBody)
+	assert.Equal(t, created, decodeObject(t, h.do(t, http.MethodGet, path, saTestOperator, nil, "")))
+}
+
+func TestServiceAccountsHandler_GetCredential(t *testing.T) {
+	h := newSAHandlerHarness(t)
+	created, _ := h.create(t, "platform-triage-bot")
+	for _, path := range []string{h.path("company-platform", "/platform-triage-bot"), h.path(h.serviceID.String(), "/"+created["id"].(string))} {
+		w := h.do(t, http.MethodGet, path+"/credential", saTestOperator, nil, "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, `"1"`, w.Header().Get("ETag"))
+		assert.Equal(t, created["credential_summary"], any(decodeObject(t, w)))
+		h.assertNoCredential(t, w)
+
+		calls := h.repo.calls
+		assertErrorBody(t, h.do(t, http.MethodGet, path+"/credential", "", nil, ""), http.StatusUnauthorized, "unauthorized", "authentication required")
+		assert.Equal(t, calls, h.repo.calls)
+	}
+	for _, path := range []string{h.path("company-platform", "/unknown"), h.path(h.other.String(), "/"+created["id"].(string))} {
+		assertErrorBody(t, h.do(t, http.MethodGet, path+"/credential", saTestOperator, nil, ""), http.StatusNotFound, "service account not found", "service account not found")
+	}
+	assertErrorBody(t, h.do(t, http.MethodGet, h.path("unknown", "/platform-triage-bot/credential"), saTestOperator, nil, ""), http.StatusNotFound, "service not found", "service not found")
+}
+
+func TestServiceAccountsHandler_RefusesARepeatedCredentialMember(t *testing.T) {
+	h := newSAHandlerHarness(t)
+	jwt := h.jwt(t, "2026-12", time.Now().Add(time.Hour))
+	credential := `{"format":"signed_jwt","use":"access_token","jwt":"` + jwt + `"}`
+	calls := h.repo.calls
+	for _, member := range []string{"credential", "Credential"} {
+		body := withMember(createBody("platform-triage-bot", jwt), member, credential)
+		response := h.do(t, http.MethodPost, h.path("company-platform"), saTestOperator, nil, body)
+		assertErrorBody(t, response, http.StatusBadRequest, "validation failed", "request body must contain at most one credential member spelled exactly credential")
+		h.assertNoCredential(t, response)
+	}
+	assert.Equal(t, calls, h.repo.calls)
+}
+
+func TestServiceAccountsHandler_ReplaceCredential(t *testing.T) {
+	h := newSAHandlerHarness(t)
+	created, stored := h.create(t, "platform-triage-bot")
+	accountID := created["id"].(string)
+	path := h.path(h.serviceID.String(), "/"+accountID)
+	body := func(jwt string) string { return `{"format":"signed_jwt","use":"access_token","jwt":"` + jwt + `"}` }
+	replacement := h.jwt(t, "2026-12", time.Now().Add(2*time.Hour))
+	expired := h.jwt(t, "2026-01", time.Now().Add(-time.Hour))
+	unread := httptest.NewRequest(http.MethodPut, path+"/credential", nil)
+	unread.Body = unreadableBody{t}
+	h.logs.Reset()
+
+	calls := h.repo.calls
+	w := httptest.NewRecorder()
+	h.router.ServeHTTP(w, unread)
+	assertErrorBody(t, w, http.StatusUnauthorized, "unauthorized", "authentication required")
+	w = httptest.NewRecorder()
+	h.router.ServeHTTP(w, unread.WithContext(principal.WithPrincipal(unread.Context(), id.NewPrincipal(saTestOperator))))
+	assertErrorBody(t, w, http.StatusPreconditionRequired, "precondition required", "If-Match is required")
+	const byUUID = "a credential write addresses the service by its UUID"
+	for _, tc := range []struct{ name, path, ifMatch, body, code, message string }{
+		{"weak", path, `W/"1"`, body(replacement), "invalid If-Match", invalidIfMatchMessage},
+		{"malformed", path, `1`, body(replacement), "invalid If-Match", invalidIfMatchMessage},
+		{"leading zero", path, `"01"`, body(replacement), "invalid If-Match", invalidIfMatchMessage},
+		{"plus sign", path, `"+1"`, body(replacement), "invalid If-Match", invalidIfMatchMessage},
+		{"service by canonical ID", h.path("company-platform", "/"+accountID), `"1"`, body(replacement), "validation failed", byUUID},
+		{"account by canonical ID", h.path(h.serviceID.String(), "/platform-triage-bot"), `"1"`, body(replacement), "validation failed", byUUID},
+		{"all-zero service", h.path(id.ServiceID{}.String(), "/"+accountID), `"1"`, body(replacement), "validation failed", byUUID},
+		{"all-zero account", h.path(h.serviceID.String(), "/"+id.ServiceAccountID{}.String()), `"1"`, body(replacement), "validation failed", byUUID},
+		{"case variant", path, `"1"`, withMember(body(stored), "JWT", `"`+replacement+`"`), "invalid request body", invalidStrictBody},
+		{"repeated member", path, `"1"`, withMember(body(stored), "jwt", `"`+replacement+`"`), "invalid request body", invalidStrictBody},
+		{"null", path, `"1"`, `null`, "invalid request body", invalidStrictBody},
+		{"over 512 KiB", path, `"1"`, body(strings.Repeat("a", credentialMaxBodyBytes)), "invalid request body", invalidStrictBody},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := h.do(t, http.MethodPut, tc.path+"/credential", saTestOperator, map[string]string{"If-Match": tc.ifMatch}, tc.body)
+			assertErrorBody(t, response, http.StatusBadRequest, tc.code, tc.message)
+			h.assertNoCredential(t, response)
+		})
+	}
+	assert.Equal(t, calls, h.repo.calls, "nothing is read before these checks")
+	assert.NotContains(t, h.logs.String(), "service.service_account.credential_")
+
+	put := func(path, ifMatch, jwt string) *httptest.ResponseRecorder {
+		h.logs.Reset()
+		return h.do(t, http.MethodPut, path+"/credential", saTestOperator, map[string]string{"If-Match": ifMatch}, body(jwt))
+	}
+	missing := put(h.path(h.serviceID.String(), "/"+id.NewServiceAccountID().String()), `"1"`, expired)
+	assertErrorBody(t, missing, http.StatusNotFound, "service account not found", "service account not found")
+	elsewhere := put(h.path(h.other.String(), "/"+accountID), `"1"`, replacement)
+	assertErrorBody(t, elsewhere, http.StatusNotFound, "service account not found", "service account not found")
+
+	invalidAndStale := put(path, `"9"`, expired)
+	assertErrorBody(t, invalidAndStale, http.StatusBadRequest, "validation failed", "credential.jwt is expired")
+	assert.Equal(t, 1, strings.Count(h.logs.String(), `"event":"service.service_account.credential_rejected"`))
+	stale := put(path, `"9"`, stored)
+	assertErrorBody(t, stale, http.StatusPreconditionFailed, "precondition failed", "service account was changed; read it again and retry")
+	assert.NotContains(t, h.logs.String(), "service.service_account.credential_")
+
+	same := put(path, `"1"`, stored)
+	require.Equal(t, http.StatusOK, same.Code, same.Body.String())
+	assert.Equal(t, `"1"`, same.Header().Get("ETag"))
+	assert.Equal(t, created["credential_summary"], any(decodeObject(t, same)))
+	assert.NotContains(t, h.logs.String(), "service.service_account.credential_")
+
+	rotated := put(path, `"1"`, replacement)
+	require.Equal(t, http.StatusOK, rotated.Code, rotated.Body.String())
+	assert.Equal(t, `"2"`, rotated.Header().Get("ETag"))
+	assert.Equal(t, model.CredentialFingerprint(replacement), decodeObject(t, rotated)["fingerprint"])
+	assert.Equal(t, 1, strings.Count(h.logs.String(), `"event":"service.service_account.credential_rotated"`))
+	h.assertNoCredential(t, missing, elsewhere, invalidAndStale, stale, same, rotated)
+
+	h.repo.writeErr = storage.NewStorageError("UpdateServiceAccount", storage.ErrorKindConflict, ports.ErrServiceAccountVersionMismatch, "service account version is stale")
+	for name, lost := range map[string]*httptest.ResponseRecorder{
+		"credential write":    put(path, `"2"`, stored),
+		"configuration write": h.do(t, http.MethodPut, path, saTestOperator, map[string]string{"If-Match": `"2"`}, `{"scopes":["admin"]}`),
+	} {
+		require.Equal(t, http.StatusPreconditionFailed, lost.Code, name)
+		assert.Equal(t, "precondition failed", decodeObject(t, lost)["error"], name)
+	}
 }
 
 // ---- User Story 4 ----

@@ -359,10 +359,8 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			// Given: Service is updated through the admin API with a protected_resource that has a trailing slash
 			githubServiceID := fixtures.GitHubService().ID.String()
 			updateBody := map[string]interface{}{
-				"display_name":  "GitHub",
-				"client_id":     "github-client-id",
-				"client_secret": "github-client-secret",
-				"issuer_uri":    "https://github.com",
+				"display_name": "GitHub",
+				"issuer_uri":   "https://github.com",
 				"discovery": map[string]interface{}{
 					"enable_discovery": false,
 				},
@@ -1181,10 +1179,9 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 		It("[US6-S1] should accept protected_resources in POST /api/services", func() {
 			// Given: Admin API accepts protected_resources field in service creation
 			serviceData := map[string]interface{}{
-				"display_name":  "New Service with Protected Resources",
-				"client_id":     "new-service-client-id",
-				"client_secret": "new-service-client-secret",
-				"issuer_uri":    "https://new.example.com",
+				"display_name": "New Service with Protected Resources",
+				"credential":   map[string]interface{}{"client_id": "new-service-client-id", "client_secret": "new-service-client-secret"},
+				"issuer_uri":   "https://new.example.com",
 				"discovery": map[string]interface{}{
 					"enable_discovery": false,
 				},
@@ -1234,16 +1231,14 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			// Given: Admin wants to update service protected_resources via PUT
 			// Use the GitHub service that was already created in BeforeEach
 			updateData := map[string]interface{}{
-				"display_name":  "GitHub OAuth2 Service Updated",
-				"client_id":     "github-client-id",
-				"client_secret": "github-client-secret",
-				"issuer_uri":    "https://github.com",
+				"display_name": "GitHub OAuth2 Service Updated",
+				"issuer_uri":   "https://github.com",
 				"discovery": map[string]interface{}{
 					"enable_discovery": false,
 				},
 				"endpoints": map[string]interface{}{
-					"token_endpoint":     "https://github.com/login/oauth/access_token",
-					"authorize_endpoint": "https://github.com/login/oauth/authorize",
+					"token_endpoint":     mockUpstream.URL() + "/oauth/token",
+					"authorize_endpoint": mockUpstream.URL() + "/oauth/authorize",
 				},
 				"scopes": []map[string]interface{}{
 					{"scope_value": "repo", "description": "Repository access"},
@@ -1291,10 +1286,9 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 		It("[US6-S3] should return 400 for invalid URI in protected_resources", func() {
 			// Given: Admin provides invalid URI format in protected_resources
 			serviceData := map[string]interface{}{
-				"display_name":  "Invalid Service",
-				"client_id":     "invalid-client-id",
-				"client_secret": "invalid-client-secret",
-				"issuer_uri":    "https://invalid.example.com",
+				"display_name": "Invalid Service",
+				"credential":   map[string]interface{}{"client_id": "invalid-client-id", "client_secret": "invalid-client-secret"},
+				"issuer_uri":   "https://invalid.example.com",
 				"discovery": map[string]interface{}{
 					"enable_discovery": false,
 				},
@@ -1331,10 +1325,9 @@ var _ = Describe("RFC 8693 Token Exchange E2E Tests", func() {
 			// Given: Multiple services already configured with same protected_resource URI
 			// GitHub service already exists with "https://api.github.com" (from BeforeEach)
 			serviceData := map[string]interface{}{
-				"display_name":  "Duplicate Service",
-				"client_id":     "duplicate-client-id",
-				"client_secret": "duplicate-client-secret",
-				"issuer_uri":    "https://duplicate.example.com",
+				"display_name": "Duplicate Service",
+				"credential":   map[string]interface{}{"client_id": "duplicate-client-id", "client_secret": "duplicate-client-secret"},
+				"issuer_uri":   "https://duplicate.example.com",
 				"discovery": map[string]interface{}{
 					"enable_discovery": false,
 				},

@@ -42,7 +42,7 @@ func dcrPostService(server *bootstrap.TestServer, principal string, request map[
 	Expect(err).NotTo(HaveOccurred())
 	Expect(response.StatusCode).To(Equal(http.StatusCreated))
 	service := decodeJSON[map[string]any](response)
-	Expect(service).NotTo(HaveKey("client_secret"))
+	Expect(credentialOf(service)).To(And(HaveKeyWithValue("managed_by", "discovery"), Not(HaveKey("client_secret"))))
 	return service
 }
 
@@ -51,7 +51,7 @@ func dcrReadService(server *bootstrap.TestServer, principal, serviceID string) m
 	Expect(err).NotTo(HaveOccurred())
 	Expect(response.StatusCode).To(Equal(http.StatusOK))
 	service := decodeJSON[map[string]any](response)
-	Expect(service).NotTo(HaveKey("client_secret"))
+	Expect(credentialOf(service)).To(And(HaveKeyWithValue("managed_by", "discovery"), Not(HaveKey("client_secret"))))
 	return service
 }
 
@@ -273,8 +273,8 @@ var _ = Describe("Protected-resource discovery through dynamic client registrati
 		It("should persist one registered identity usable for account connection", Label("protected-resource-discovery"), func() {
 			service := dcrPostService(admin, principal, dcrDiscoveryRequest(scenario, "Files MCP", ""))
 			Expect(service).To(HaveKeyWithValue("issuer_uri", scenario.IssuerURLs[0]))
-			Expect(service).To(HaveKeyWithValue("client_id", "dcr-client-123"))
-			Expect(service).To(HaveKeyWithValue("token_endpoint_auth_method", "client_secret_basic"))
+			Expect(credentialOf(service)).To(HaveKeyWithValue("client_id", "dcr-client-123"))
+			Expect(credentialOf(service)).To(HaveKeyWithValue("token_endpoint_auth_method", "client_secret_basic"))
 			Expect(service["discovery"]).To(HaveKeyWithValue("client_method", "dcr"))
 			Expect(provider.RegistrationCount()).To(Equal(1))
 
@@ -283,7 +283,7 @@ var _ = Describe("Protected-resource discovery through dynamic client registrati
 			codeCalls := dcrCallsForGrant(provider, "authorization_code")
 			Expect(codeCalls).To(HaveLen(1))
 			Expect(codeCalls[0].AuthMethod).To(Equal("client_secret_basic"))
-			Expect(dcrReadService(admin, principal, serviceID)).To(HaveKeyWithValue("client_id", service["client_id"]))
+			Expect(credentialOf(dcrReadService(admin, principal, serviceID))).To(HaveKeyWithValue("client_id", credentialOf(service)["client_id"]))
 			Expect(provider.RegistrationCount()).To(Equal(1))
 		})
 
@@ -321,7 +321,7 @@ var _ = Describe("Protected-resource discovery through dynamic client registrati
 		// US2-S7 from specs/050-oauth2-protected-resource-discovery/spec.md
 		It("should prefer confidential registration over advertised public registration", Label("protected-resource-discovery"), func() {
 			service := dcrPostService(admin, principal, dcrDiscoveryRequest(scenario, "Files MCP", ""))
-			Expect(service).To(HaveKeyWithValue("token_endpoint_auth_method", "client_secret_basic"))
+			Expect(credentialOf(service)).To(HaveKeyWithValue("token_endpoint_auth_method", "client_secret_basic"))
 			Expect(provider.RegistrationCount()).To(Equal(1))
 			var registrations []helpers.ProtectedResourceRequest
 			for _, call := range provider.Calls() {
@@ -380,7 +380,7 @@ var _ = Describe("Protected-resource discovery through dynamic client registrati
 		// US2-S8 from specs/050-oauth2-protected-resource-discovery/spec.md
 		It("should register a public-only client with mandatory S256 PKCE", Label("protected-resource-discovery"), func() {
 			service := dcrPostService(admin, principal, dcrDiscoveryRequest(scenario, "Public MCP", ""))
-			Expect(service).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
+			Expect(credentialOf(service)).To(HaveKeyWithValue("token_endpoint_auth_method", "none"))
 			Expect(service["discovery"]).To(HaveKeyWithValue("client_method", "dcr"))
 			Expect(provider.RegistrationCount()).To(Equal(1))
 			dcrConnect(enduser, client, principal, service["id"].(string))
@@ -410,7 +410,7 @@ var _ = Describe("Protected-resource discovery through dynamic client registrati
 		// US2-S4 from specs/050-oauth2-protected-resource-discovery/spec.md
 		It("should renew for exactly its configured resource with POST authentication", Label("protected-resource-discovery"), func() {
 			service := dcrPostService(admin, principal, dcrDiscoveryRequest(scenario, "POST MCP", ""))
-			Expect(service).To(HaveKeyWithValue("token_endpoint_auth_method", "client_secret_post"))
+			Expect(credentialOf(service)).To(HaveKeyWithValue("token_endpoint_auth_method", "client_secret_post"))
 			serviceID := service["id"].(string)
 			dcrConnect(enduser, client, principal, serviceID)
 			dcrExpireSession(storage, principal, serviceID)
@@ -458,9 +458,9 @@ var _ = Describe("Protected-resource discovery through dynamic client registrati
 			Expect(err).NotTo(HaveOccurred())
 			openServers(provider, scenario)
 			read := dcrReadService(admin, principal, serviceID)
-			Expect(read).To(HaveKeyWithValue("client_id", service["client_id"]))
+			Expect(credentialOf(read)).To(HaveKeyWithValue("client_id", credentialOf(service)["client_id"]))
 			Expect(read).To(HaveKeyWithValue("issuer_uri", scenario.IssuerURLs[0]))
-			Expect(read).To(HaveKeyWithValue("token_endpoint_auth_method", "client_secret_basic"))
+			Expect(credentialOf(read)).To(HaveKeyWithValue("token_endpoint_auth_method", "client_secret_basic"))
 			dcrRefresh(enduser, principal, serviceID)
 			renewals := dcrCallsForGrant(provider, "refresh_token")
 			Expect(renewals).To(HaveLen(1))
@@ -491,7 +491,7 @@ var _ = Describe("Protected-resource discovery through dynamic client registrati
 			newProvider(secondScenario)
 			secondProvider := provider
 			second := dcrPostService(admin, principal, dcrDiscoveryRequest(secondScenario, "Second MCP", ""))
-			Expect(first["client_id"]).To(Equal(second["client_id"]))
+			Expect(credentialOf(first)["client_id"]).To(Equal(credentialOf(second)["client_id"]))
 			Expect(first["issuer_uri"]).NotTo(Equal(second["issuer_uri"]))
 			dcrConnect(enduser, client, principal, second["id"].(string))
 			Expect(dcrCallsForGrant(secondProvider, "authorization_code")).To(HaveLen(1))

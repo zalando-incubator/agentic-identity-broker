@@ -183,6 +183,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.record_discovery_failure.thirdparty_provider`](#storagerecord_discovery_failurethirdparty_provider) | Client | `storage` | Yes | Records a failed metadata discovery of a third-party service at an expected version. A stale attempt is a `conflict`. |
 | [`storage.remove_protected_resource.thirdparty_provider`](#storageremove_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Removes a protected resource from a third-party service and increments the service version. |
 | [`storage.rename_protected_resource.thirdparty_provider`](#storagerename_protected_resourcethirdparty_provider) | Client | `storage` | Yes | Renames a protected resource of a third-party service and increments the service version. |
+| [`storage.replace_credential.thirdparty_provider`](#storagereplace_credentialthirdparty_provider) | Client | `storage` | Yes | Replaces the credential of a third-party service at an expected version, with the destination, flavor, canonical ID and discovery state that belong to it. Records a client-ID change in the same transaction. A changed version, or a changed issuer or resource of a service that has user sessions, is a `conflict`. |
 | [`storage.resolve_canonical_id.capability`](#storageresolve_canonical_idcapability) | Client | `storage` | Yes | Looks up the capability ID of a canonical ID. |
 | [`storage.resolve_canonical_id.capability_group`](#storageresolve_canonical_idcapability_group) | Client | `storage` | Yes | Looks up the capability group ID of a canonical ID. |
 | [`storage.revoke_by_agent.refresh_token_session`](#storagerevoke_by_agentrefresh_token_session) | Client | `storage` | Yes | Revokes the unused refresh token sessions of an agent. |
@@ -199,6 +200,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.update.service_account`](#storageupdateservice_account) | Client | `storage` | Yes | Updates a service account and increments its version, optionally only at an expected version. |
 | [`storage.update.thirdparty_provider`](#storageupdatethirdparty_provider) | Client | `storage` | Yes | Updates a third-party service, optionally only at an expected version. Changing the issuer or the resource of a service that has user sessions is a `conflict`. |
 | [`storage.update.user_grant`](#storageupdateuser_grant) | Client | `storage` | Yes | Updates the validity and the granted permission sets of a user grant, in a transaction that also checks that the permission sets exist. |
+| [`storage.update_configuration.thirdparty_provider`](#storageupdate_configurationthirdparty_provider) | Client | `storage` | Yes | Updates the configuration of a third-party service at an expected version, without writing its credential. A changed version is a `conflict`. |
 | [`tokenexchange.access_evaluation`](#tokenexchangeaccess_evaluation) | Internal | `tokenexchange` | Yes | Answers an AuthZEN access evaluation request, such as one from ExtProc's grant context. It checks whether the user's grant lets the agent access the requested resource, and does not issue a token. |
 | [`tokenexchange.exchange`](#tokenexchangeexchange) | Internal | `tokenexchange` | Yes | RFC 8693 token exchange request in the broker. |
 | [`tokenexchange.get_valid_access_token`](#tokenexchangeget_valid_access_token) | Internal | `tokenexchange` | No | Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead. |
@@ -2231,6 +2233,19 @@ Started in `internal/adapters/storage/postgres/thirdparty_provider.go`.
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 
+### storage.replace_credential.thirdparty_provider
+
+Replaces the credential of a third-party service at an expected version, with the destination, flavor, canonical ID and discovery state that belong to it. Records a client-ID change in the same transaction. A changed version, or a changed issuer or resource of a service that has user sessions, is a `conflict`.
+
+Started in `internal/adapters/storage/postgres/thirdparty_provider.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `ReplaceThirdpartyOAuth2ProviderCredential` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
 ### storage.resolve_canonical_id.capability
 
 Looks up the capability ID of a canonical ID.
@@ -2435,6 +2450,19 @@ Started in `internal/adapters/storage/postgres/user_grants.go`.
 | Attribute | Values |
 |---|---|
 | `db.operation` | `UpdateUserGrant` |
+| `db.system` | `postgresql` |
+| `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+| `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
+
+### storage.update_configuration.thirdparty_provider
+
+Updates the configuration of a third-party service at an expected version, without writing its credential. A changed version is a `conflict`.
+
+Started in `internal/adapters/storage/postgres/thirdparty_provider.go`.
+
+| Attribute | Values |
+|---|---|
+| `db.operation` | `UpdateThirdpartyOAuth2ProviderConfiguration` |
 | `db.system` | `postgresql` |
 | `error.type` | [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
 | `storage.outcome` | `canceled`, [`internal/domain/storage.ErrorKind`](#internaldomainstorageerrorkind) |
