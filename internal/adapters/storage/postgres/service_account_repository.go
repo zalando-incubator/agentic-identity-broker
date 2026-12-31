@@ -64,7 +64,8 @@ func (r *ServiceAccountRepository) GetCeilings(ctx context.Context, links map[id
 }
 
 const serviceAccountColumns = `id, service_id, canonical_id, kind, scopes, credential_encrypted, credential_summary,
-	credential_expires_at, labels, annotations, version, created_at, updated_at`
+	credential_expires_at, last_token_success_at, last_token_failure_at, last_token_failure_class,
+	labels, annotations, version, created_at, updated_at`
 
 // ServiceAccountRepository stores service accounts in PostgreSQL. The credential column holds
 // ciphertext only.
@@ -78,19 +79,22 @@ func NewServiceAccountRepository(adapter *Adapter) *ServiceAccountRepository {
 }
 
 type serviceAccountRecord struct {
-	ID          id.ServiceAccountID `db:"id"`
-	ServiceID   id.ServiceID        `db:"service_id"`
-	CanonicalID string              `db:"canonical_id"`
-	Kind        string              `db:"kind"`
-	Scopes      []byte              `db:"scopes"`
-	Credential  []byte              `db:"credential_encrypted"`
-	Summary     []byte              `db:"credential_summary"`
-	ExpiresAt   sql.NullTime        `db:"credential_expires_at"`
-	Labels      []byte              `db:"labels"`
-	Annotations []byte              `db:"annotations"`
-	Version     int64               `db:"version"`
-	CreatedAt   time.Time           `db:"created_at"`
-	UpdatedAt   time.Time           `db:"updated_at"`
+	ID           id.ServiceAccountID `db:"id"`
+	ServiceID    id.ServiceID        `db:"service_id"`
+	CanonicalID  string              `db:"canonical_id"`
+	Kind         string              `db:"kind"`
+	Scopes       []byte              `db:"scopes"`
+	Credential   []byte              `db:"credential_encrypted"`
+	Summary      []byte              `db:"credential_summary"`
+	ExpiresAt    sql.NullTime        `db:"credential_expires_at"`
+	SucceededAt  sql.NullTime        `db:"last_token_success_at"`
+	FailedAt     sql.NullTime        `db:"last_token_failure_at"`
+	FailureClass sql.NullString      `db:"last_token_failure_class"`
+	Labels       []byte              `db:"labels"`
+	Annotations  []byte              `db:"annotations"`
+	Version      int64               `db:"version"`
+	CreatedAt    time.Time           `db:"created_at"`
+	UpdatedAt    time.Time           `db:"updated_at"`
 }
 
 func serviceAccountToRecord(account *model.ServiceAccount) (serviceAccountRecord, error) {
@@ -143,6 +147,14 @@ func (r serviceAccountRecord) toEntity() (*model.ServiceAccount, error) {
 	if r.ExpiresAt.Valid {
 		expiry := r.ExpiresAt.Time.UTC()
 		account.CredentialExpiresAt = &expiry
+	}
+	if r.SucceededAt.Valid {
+		succeededAt := r.SucceededAt.Time.UTC()
+		account.LastTokenRequest.SucceededAt = &succeededAt
+	}
+	if r.FailedAt.Valid && r.FailureClass.Valid {
+		failedAt, class := r.FailedAt.Time.UTC(), model.TokenRequestFailureClass(r.FailureClass.String)
+		account.LastTokenRequest.FailedAt, account.LastTokenRequest.FailureClass = &failedAt, &class
 	}
 	return account, nil
 }
@@ -292,7 +304,10 @@ func (r *ServiceAccountRepository) Update(ctx context.Context, account *model.Se
 	var version int64
 	err = r.adapter.db.QueryRowContext(execCtx, `UPDATE service_accounts
 		SET canonical_id = $3, scopes = $4, credential_encrypted = $5, credential_summary = $6,
-		    credential_expires_at = $7, labels = $8, annotations = $9, updated_at = $10, version = version + 1
+		    credential_expires_at = $7, labels = $8, annotations = $9, updated_at = $10, version = version + 1,
+		    last_token_success_at = CASE WHEN credential_encrypted IS DISTINCT FROM $5 THEN NULL ELSE last_token_success_at END,
+		    last_token_failure_at = CASE WHEN credential_encrypted IS DISTINCT FROM $5 THEN NULL ELSE last_token_failure_at END,
+		    last_token_failure_class = CASE WHEN credential_encrypted IS DISTINCT FROM $5 THEN NULL ELSE last_token_failure_class END
 		WHERE id = $1 AND service_id = $2 AND ($11::bigint IS NULL OR version = $11)
 		RETURNING version`,
 		record.ID, record.ServiceID, record.CanonicalID, record.Scopes, record.Credential, record.Summary,

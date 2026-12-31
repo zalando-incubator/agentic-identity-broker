@@ -44,9 +44,21 @@ service. It contains encrypted access and refresh tokens, expiry, and scopes. A 
 session for each service.
 
 **Service account** — A machine credential that a third-party service issued to software, such
-as a JWT signed for one agent, registered on that service with a scope ceiling: the most the
-account may ever obtain. The broker stores it encrypted and never returns it through the
-administration API; it hands it out only through an agent's token exchange.
+as a JWT signed for one agent, a private key or a client secret, registered on that service with a
+scope ceiling: the most the account may ever obtain. The broker stores it encrypted and never
+returns it through the administration API. It hands out a stored JWT only through an agent's token
+exchange, and never a key or a secret.
+
+**Service-account kind** — How a service account obtains tokens. `jwt_bearer` presents a signed
+JWT; `client_credentials` uses a client that the provider issued. The credential format says what
+is stored within the kind.
+
+**Narrowing** — Whether the broker can ask for less than a service account's ceiling. It is `none`
+for a stored JWT and `scope` for an account whose tokens the provider issues on request.
+
+**Signed assertion** — A short-lived JWT that the broker signs with a service account's key for
+one token request. The broker sends it only to the provider's token endpoint. It never reaches an
+agent or an MCP server.
 
 **Agent grant** — The capabilities an administrator selected for an agent acting for itself (the
 agent's self-grant). It can expire, and it becomes stale when the agent's declaration changes.
@@ -57,15 +69,16 @@ account per service.
 
 **Service-account session** — The token the broker obtained for one agent at one service from its
 linked service account. It is a cache: reused only for the same account, credential version and
-scopes, and removed by a session sweep when the agent's grant is missing or expired or the link
+scopes, renewed by an exchange when a provider's token is about to expire, and removed by a session sweep when the agent's grant is missing or expired or the link
 changed.
 
 **Subject category** — Whether an exchange or a delegation check was for a `human` or for an
 `agent` acting for itself. The broker states it as `subject_category` in its responses and in
 the gateway's policy input.
 
-**Excess access** — Scopes of a service account's ceiling beyond what the request asked for. The
-broker never reads the scopes inside the stored token: it takes the ceiling as what the token
+**Excess access** — Scopes that a service account's token carries beyond what the request asked
+for. For a token from a provider, these are the scopes that the provider states. The
+broker never reads the scopes inside a stored token: it takes the ceiling as what the token
 carries, so administrators keep the ceiling in line with the credential. The broker records the
 difference in its audit log and does not refuse; the gateway's tool policy draws the finer line.
 

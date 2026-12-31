@@ -24,9 +24,11 @@ const googleOAuthAuthURL = "https://accounts.google.com/o/oauth2/auth"
 type GoogleServiceAccountKey struct {
 	Type        string // always "service_account"
 	ClientEmail string // from json:"client_email"
-	PrivateKey  []byte // from json:"private_key", non-empty, not crypto-validated
-	TokenURI    string // from json:"token_uri"
-	ClientID    string // from json:"client_id"
+	// PrivateKeyID is from json:"private_key_id". Spec 018 does not require it, so it can be empty.
+	PrivateKeyID string
+	PrivateKey   []byte // from json:"private_key", non-empty, not crypto-validated
+	TokenURI     string // from json:"token_uri"
+	ClientID     string // from json:"client_id"
 }
 
 // googleServiceAccountClientID is an auxiliary struct used only to extract the client_id
@@ -94,10 +96,11 @@ func ParseGoogleServiceAccountKey(credential string) (*GoogleServiceAccountKey, 
 	}
 
 	return &GoogleServiceAccountKey{
-		Type:        "service_account",
-		ClientEmail: jwtConfig.Email,
-		PrivateKey:  jwtConfig.PrivateKey,
-		TokenURI:    aux.TokenURI,
-		ClientID:    aux.ClientID,
+		Type:         "service_account",
+		ClientEmail:  jwtConfig.Email,
+		PrivateKeyID: jwtConfig.PrivateKeyID,
+		PrivateKey:   jwtConfig.PrivateKey,
+		TokenURI:     aux.TokenURI,
+		ClientID:     aux.ClientID,
 	}, nil
 }

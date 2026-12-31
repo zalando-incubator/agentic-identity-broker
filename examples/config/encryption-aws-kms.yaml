@@ -111,4 +111,5 @@ server:
 
 security:
   # Always validate HTTPS certificates in production.
+  # The setting also covers an HTTP token endpoint stored with a service-account credential.
   skip_thirdparty_https_validation: false

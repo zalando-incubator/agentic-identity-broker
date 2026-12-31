@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/onsi/gomega/types"
 
@@ -24,6 +25,16 @@ type ServiceAccountCredentialSummary struct {
 	Kid         *string `json:"kid"`
 	Exp         *int64  `json:"exp"`
 	Fingerprint string  `json:"fingerprint"`
+
+	Issuer                  string `json:"issuer"`
+	Subject                 string `json:"subject"`
+	Audience                string `json:"audience"`
+	TokenEndpoint           string `json:"token_endpoint"`
+	Algorithm               string `json:"algorithm"`
+	KeyID                   string `json:"key_id"`
+	ClientEmail             string `json:"client_email"`
+	ClientID                string `json:"client_id"`
+	TokenEndpointAuthMethod string `json:"token_endpoint_auth_method"`
 }
 
 // ServiceAccount is the representation of a service account in the Admin API.
@@ -44,6 +55,15 @@ type ServiceAccountStatus struct {
 	Status              string  `json:"status"`
 	FailureReason       *string `json:"failure_reason"`
 	CredentialExpiresAt *string `json:"credential_expires_at"`
+	// LastTokenRequest is nil when the member is absent.
+	LastTokenRequest *ServiceAccountLastTokenRequest `json:"last_token_request"`
+}
+
+// ServiceAccountLastTokenRequest is the last_token_request member of a status.
+type ServiceAccountLastTokenRequest struct {
+	SucceededAt  *time.Time `json:"succeeded_at"`
+	FailedAt     *time.Time `json:"failed_at"`
+	FailureClass *string    `json:"failure_class"`
 }
 
 // ServiceAccountError is the Admin API error envelope.

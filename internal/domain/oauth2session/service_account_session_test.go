@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -197,11 +199,47 @@ func (s *countingSource) Token(_ context.Context, account *model.ServiceAccount,
 	}, nil
 }
 
+// tokenOutcome is one recorded last-token-request outcome; class is empty for a success.
+type tokenOutcome struct {
+	accountID id.ServiceAccountID
+	version   int64
+	at        time.Time
+	class     model.TokenRequestFailureClass
+}
+
+type outcomeRecorderDouble struct {
+	mu       sync.Mutex
+	outcomes []tokenOutcome
+	err      error
+	// blocked makes a write wait for the end of its context, like a locked row.
+	blocked bool
+}
+
+func (d *outcomeRecorderDouble) record(outcome tokenOutcome) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.outcomes = append(d.outcomes, outcome)
+	return d.err
+}
+
+func (d *outcomeRecorderDouble) RecordTokenSuccess(ctx context.Context, _ id.ServiceID, accountID id.ServiceAccountID, version int64, at time.Time) error {
+	if d.blocked {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return d.record(tokenOutcome{accountID: accountID, version: version, at: at})
+}
+
+func (d *outcomeRecorderDouble) RecordTokenFailure(_ context.Context, _ id.ServiceID, accountID id.ServiceAccountID, version int64, at time.Time, class model.TokenRequestFailureClass) error {
+	return d.record(tokenOutcome{accountID: accountID, version: version, at: at, class: class})
+}
+
 type serviceAccountSessionFixture struct {
 	sessions *serviceAccountSessionRepoDouble
 	accounts *accountReaderDouble
 	links    *linkLoaderDouble
 	source   *countingSource
+	outcomes *outcomeRecorderDouble
 	logs     *bytes.Buffer
 	now      time.Time
 	svc      *ServiceAccountSessionService
@@ -215,18 +253,20 @@ func newServiceAccountSessionFixture(t *testing.T) *serviceAccountSessionFixture
 	f := &serviceAccountSessionFixture{
 		sessions: newServiceAccountSessionRepoDouble(),
 		source:   &countingSource{},
+		outcomes: &outcomeRecorderDouble{},
 		logs:     &bytes.Buffer{},
 		now:      time.Date(2026, 12, 18, 10, 0, 5, 0, time.UTC),
 		agentID:  id.NewAgentID(),
 	}
 	expiry := f.now.Add(time.Hour)
 	f.account = &model.ServiceAccount{ID: id.NewServiceAccountID(), ServiceID: id.NewServiceID(), Kind: model.ServiceAccountKindJWTBearer,
-		Scopes: []string{"read", "write"}, CredentialExpiresAt: &expiry, Version: 3}
+		Scopes: []string{"read", "write"}, CredentialExpiresAt: &expiry, Version: 3,
+		Summary: model.CredentialSummary{Format: model.CredentialFormatSignedJWT}}
 	f.accounts = &accountReaderDouble{accounts: map[id.ServiceAccountID]*model.ServiceAccount{f.account.ID: f.account}}
 	f.links = &linkLoaderDouble{links: map[id.AgentID]map[id.ServiceID]id.ServiceAccountID{f.agentID: {f.account.ServiceID: f.account.ID}}}
 	logger := slog.New(slog.NewJSONHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	svc, err := NewServiceAccountSessionService(f.sessions, f.accounts, f.links, testutil.NewTestEncryptionAdapter(t),
-		map[model.ServiceAccountKind]TokenSource{model.ServiceAccountKindJWTBearer: f.source}, func() time.Time { return f.now }, logger)
+		map[model.ServiceAccountKind]TokenSource{model.ServiceAccountKindJWTBearer: f.source}, f.outcomes, func() time.Time { return f.now }, logger)
 	require.NoError(t, err)
 	f.svc = svc
 	f.request = ServiceAccountTokenRequest{AgentID: f.agentID, ServiceID: f.account.ServiceID, AccountID: f.account.ID, EffectiveScopes: []string{"read"}}
@@ -364,7 +404,7 @@ func TestServiceAccountSession_ReplacesInPlace(t *testing.T) {
 	}{
 		{"another account", func(f *serviceAccountSessionFixture) {
 			other := &model.ServiceAccount{ID: id.NewServiceAccountID(), ServiceID: f.account.ServiceID, Kind: model.ServiceAccountKindJWTBearer,
-				Scopes: []string{"read"}, Version: 1}
+				Scopes: []string{"read"}, Version: 1, Summary: f.account.Summary}
 			f.accounts.accounts[other.ID] = other
 			f.links.link(f.agentID, f.account.ServiceID, &other.ID)
 			f.request.AccountID = other.ID
@@ -469,7 +509,7 @@ func TestServiceAccountSession_ExchangeTimeRefusals(t *testing.T) {
 	}{
 		{"account gone", func(f *serviceAccountSessionFixture) { delete(f.accounts.accounts, f.account.ID) }, ErrServiceAccountGone},
 		{"ceiling lowered on the full account", func(f *serviceAccountSessionFixture) { f.account.Scopes = []string{"write"} }, ErrServiceAccountCeilingExceeded},
-		{"unknown kind", func(f *serviceAccountSessionFixture) { f.account.Kind = "client_credentials" }, ErrServiceAccountKindUnsupported},
+		{"unknown kind", func(f *serviceAccountSessionFixture) { f.account.Kind = "undefined" }, ErrServiceAccountKindUnsupported},
 		{"stored JWT expired", func(f *serviceAccountSessionFixture) {
 			expired := f.now
 			f.account.CredentialExpiresAt = &expired
@@ -515,6 +555,17 @@ func TestServiceAccountSession_TokenThatExpiredDuringRetrievalIsRefused(t *testi
 	result, err := f.svc.ServiceAccountToken(context.Background(), f.request)
 	require.ErrorIs(t, err, ErrServiceAccountNotReady)
 	assert.Nil(t, result)
+
+	f.account.Summary.Format = model.CredentialFormatPrivateKey
+	result, err = f.svc.ServiceAccountToken(context.Background(), f.request)
+	require.ErrorIs(t, err, ErrRefreshedTokenExpired, "a token the provider issued ran out on the way")
+	assert.Nil(t, result)
+	var operationErr *OperationError
+	require.ErrorAs(t, err, &operationErr)
+	assert.Equal(t, OperationServiceAccountToken, operationErr.Metadata().Operation())
+	assert.Equal(t, DetailRefreshedTokenExpired, operationErr.Metadata().Detail())
+	assert.Zero(t, f.sessions.writes, "nothing is cached")
+	f.account.Summary.Format = model.CredentialFormatSignedJWT
 
 	live := f.now.Add(500 * time.Millisecond)
 	f.source.expiry = &live
@@ -666,4 +717,236 @@ func TestServiceAccountSession_StorageFailuresAreSessionErrors(t *testing.T) {
 	require.Error(t, err)
 	_, ok := f.sessions.sessions[sessionKey(f.agentID, f.account.ServiceID)]
 	assert.False(t, ok, "a failed source stores nothing")
+}
+
+// providerAccount turns the fixture's account into one whose tokens a provider issues.
+func (f *serviceAccountSessionFixture) providerAccount(lifetime time.Duration) {
+	f.account.Summary.Format = model.CredentialFormatPrivateKey
+	f.account.CredentialExpiresAt = nil
+	expiry := f.now.Add(lifetime)
+	f.source.expiry = &expiry
+}
+
+func TestServiceAccountSession_ProviderTokensAreRenewedWithAMargin(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		remaining time.Duration
+		reused    bool
+	}{
+		{"more than the margin", 61 * time.Second, true},
+		{"exactly the margin", 60 * time.Second, false},
+		{"less than the margin", 59 * time.Second, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newServiceAccountSessionFixture(t)
+			f.providerAccount(tc.remaining)
+			first, firstToken := f.token(t)
+			f.source.expiry = new(f.now.Add(time.Hour))
+			second, secondToken := f.token(t)
+			assert.Equal(t, tc.reused, firstToken == secondToken)
+			assert.Equal(t, first.SessionID, second.SessionID, "a renewal replaces the session in place")
+			assert.Equal(t, model.NarrowingScope, second.Narrowing)
+		})
+	}
+	t.Run("a stored JWT has no margin", func(t *testing.T) {
+		f := newServiceAccountSessionFixture(t)
+		f.source.expiry = new(f.now.Add(time.Second))
+		f.token(t)
+		f.token(t)
+		assert.Equal(t, int32(1), f.source.calls.Load())
+	})
+}
+
+func TestServiceAccountSession_TokenWithoutLifetimeIsHandedOutAndNotStored(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	f.providerAccount(30 * time.Second)
+	f.source.scopes = []string{"read"}
+	f.token(t)
+	before := *f.stored(t)
+	f.logs.Reset()
+	f.source.expiry = nil
+
+	result, plaintext := f.token(t)
+
+	assert.True(t, result.SessionID.IsZero())
+	assert.Nil(t, result.Token.ExpiresAt)
+	assert.Contains(t, plaintext, "-2")
+	assert.Equal(t, before, *f.stored(t), "the existing row stays as it is")
+	assert.Equal(t, 1, f.sessions.writes)
+	records := f.records(t)
+	require.Len(t, records, 1)
+	assert.ElementsMatch(t, []string{"time", "level", "msg", "event", "subject_category", "agent_id", "service_id", "service_account_id",
+		"service_account_kind", "replaced", "triggered_by"}, slices.Collect(maps.Keys(records[0])), "no session_id")
+	assert.Equal(t, false, records[0]["replaced"])
+	require.Len(t, f.outcomes.outcomes, 2, "a token that is not stored was still obtained")
+	assert.Empty(t, f.outcomes.outcomes[1].class)
+
+	_, third := f.token(t)
+	assert.NotEqual(t, plaintext, third, "every request obtains its own token")
+}
+
+func TestServiceAccountSession_ThreeHoursOfUseRenewOncePerLifetime(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	start := f.now
+	f.providerAccount(time.Hour)
+	for f.now.Before(start.Add(3 * time.Hour)) {
+		f.source.expiry = new(f.now.Add(time.Hour))
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				result, err := f.svc.ServiceAccountToken(context.Background(), f.request)
+				if assert.NoError(t, err) {
+					assert.True(t, result.Token.ExpiresAt.After(f.now), "no expired token is handed out")
+				}
+			})
+		}
+		wg.Wait()
+		f.now = f.now.Add(30 * time.Second)
+	}
+	assert.Equal(t, int32(4), f.source.calls.Load(), "the first token and one renewal 60 seconds before each expiry")
+	assert.Len(t, f.outcomes.outcomes, 4)
+}
+
+func TestServiceAccountSession_AgentsOnOneAccountNeverShareASession(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	f.providerAccount(time.Hour)
+	first, firstToken := f.token(t)
+	other := id.NewAgentID()
+	f.links.links[other] = map[id.ServiceID]id.ServiceAccountID{f.account.ServiceID: f.account.ID}
+	f.request.AgentID = other
+	second, secondToken := f.token(t)
+	assert.NotEqual(t, first.SessionID, second.SessionID)
+	assert.NotEqual(t, firstToken, secondToken)
+}
+
+func TestServiceAccountSession_ObtainedRecordKeySet(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	f.providerAccount(time.Hour)
+	f.source.scopes = []string{"SENTINEL-access-token", "SENTINEL-other", "read", "write"}
+	result, _ := f.token(t)
+	assert.Equal(t, []string{"(outside ceiling)", "write"}, result.ExcessScopes, "text that only the provider states is never repeated")
+	assert.Equal(t, []string{"(outside ceiling)", "read", "write"}, f.stored(t).Scope, "nor stored, so no broker version can log it")
+	reused, _ := f.token(t)
+	assert.Equal(t, result.ExcessScopes, reused.ExcessScopes)
+	assert.NotContains(t, f.logs.String(), "SENTINEL")
+	records := f.records(t)
+	require.Len(t, records, 1)
+	assert.ElementsMatch(t, []string{"time", "level", "msg", "event", "subject_category", "agent_id", "service_id", "service_account_id",
+		"session_id", "service_account_kind", "replaced", "triggered_by"}, slices.Collect(maps.Keys(records[0])))
+}
+
+func TestServiceAccountSession_FailedRequestIsRecordedAndCachesNothing(t *testing.T) {
+	failure := func(detail ErrorDetail, dependency Dependency) error {
+		return NewOperationError(NewErrorMetadata(OperationServiceAccountToken, detail).WithDependency(dependency), errors.New("CAUSE"))
+	}
+	for _, tc := range []struct {
+		class model.TokenRequestFailureClass
+		err   error
+	}{
+		{model.TokenRequestProviderUnavailable, failure(DetailProviderUnavailable, DependencyProvider)},
+		{model.TokenRequestProviderClientRejected, failure(DetailProviderClientRejected, DependencyProvider)},
+		{model.TokenRequestProviderRejected, failure(DetailProviderRejected, DependencyProvider)},
+		{model.TokenRequestProviderResponseInvalid, failure(DetailProviderResponseInvalid, DependencyProvider)},
+		{model.TokenRequestSigningFailed, failure(DetailProviderUnavailable, DependencySigning)},
+		{model.TokenRequestCredentialUnreadable, errUndecodableCredential},
+		{model.TokenRequestConfiguration, failure(DetailConfiguration, DependencyNone)},
+	} {
+		t.Run(string(tc.class), func(t *testing.T) {
+			f := newServiceAccountSessionFixture(t)
+			f.providerAccount(30 * time.Second)
+			f.token(t)
+			before := *f.stored(t)
+			f.logs.Reset()
+			f.now = f.now.Add(time.Second)
+			f.source.err = tc.err
+
+			_, err := f.svc.ServiceAccountToken(context.Background(), f.request)
+
+			require.ErrorIs(t, err, tc.err)
+			assert.Equal(t, before, *f.stored(t), "the session stays as it is")
+			assert.Empty(t, f.logs.String())
+			require.Len(t, f.outcomes.outcomes, 2)
+			assert.Equal(t, tokenOutcome{accountID: f.account.ID, version: 3, at: f.now, class: tc.class}, f.outcomes.outcomes[1])
+		})
+	}
+}
+
+func TestServiceAccountSession_OnlyTokenRequestsAreRecorded(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(f *serviceAccountSessionFixture)
+		calls  int32
+	}{
+		{"stored JWT", func(f *serviceAccountSessionFixture) { f.account.Summary.Format = model.CredentialFormatSignedJWT }, 1},
+		{"unreadable stored JWT", func(f *serviceAccountSessionFixture) {
+			f.account.Summary.Format = model.CredentialFormatSignedJWT
+			f.source.err = errUndecodableCredential
+		}, 1},
+		{"token expired before release", func(f *serviceAccountSessionFixture) { f.source.expiry = new(f.now) }, 1},
+		{"service read failure", func(f *serviceAccountSessionFixture) {
+			f.source.err = NewOperationError(NewErrorMetadata(OperationServiceAccountToken, DetailRepositoryUnavailable).WithDependency(DependencyProviderRepository), errors.New("down"))
+		}, 1},
+		{"token that cannot be stored", func(f *serviceAccountSessionFixture) {
+			f.svc.encryptor = failingEncryptor{}
+		}, 1},
+		{"session store unavailable", func(f *serviceAccountSessionFixture) { f.sessions.lockErr = errors.New("down") }, 0},
+		{"ceiling refusal", func(f *serviceAccountSessionFixture) { f.request.EffectiveScopes = []string{"admin"} }, 0},
+		{"link refusal", func(f *serviceAccountSessionFixture) { f.links.link(f.agentID, f.account.ServiceID, nil) }, 0},
+		{"status refusal", func(f *serviceAccountSessionFixture) { f.account.CredentialExpiresAt = new(f.now) }, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newServiceAccountSessionFixture(t)
+			f.providerAccount(time.Hour)
+			tc.change(f)
+			_, _ = f.svc.ServiceAccountToken(context.Background(), f.request)
+			assert.Equal(t, tc.calls, f.source.calls.Load())
+			assert.Empty(t, f.outcomes.outcomes)
+		})
+	}
+	t.Run("reused session", func(t *testing.T) {
+		f := newServiceAccountSessionFixture(t)
+		f.providerAccount(time.Hour)
+		f.token(t)
+		f.token(t)
+		assert.Equal(t, []tokenOutcome{{accountID: f.account.ID, version: 3, at: f.now}}, f.outcomes.outcomes, "one success for one token request")
+	})
+}
+
+type failingEncryptor struct{ ports.EncryptionPort }
+
+func (failingEncryptor) Encrypt(context.Context, []byte, map[string]string) ([]byte, error) {
+	return nil, errors.New("key service down")
+}
+
+func TestServiceAccountSession_BlockedRecordingIsBounded(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	f.providerAccount(time.Hour)
+	f.outcomes.blocked = true
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	result, err := f.svc.ServiceAccountToken(ctx, f.request)
+	require.NoError(t, err)
+	assert.False(t, result.SessionID.IsZero())
+}
+
+func TestServiceAccountSession_FailedRecordingDoesNotChangeTheResult(t *testing.T) {
+	f := newServiceAccountSessionFixture(t)
+	f.providerAccount(time.Hour)
+	f.outcomes.err = storage.NewStorageError("record", storage.ErrorKindConnection, errors.New("RAW_CAUSE"), "down")
+
+	_, plaintext := f.token(t)
+
+	assert.NotEmpty(t, plaintext)
+	records := f.records(t)
+	require.Len(t, records, 2)
+	record := records[1]
+	delete(record, "time")
+	assert.Equal(t, map[string]any{"level": "WARN", "msg": "service-account last token request not recorded",
+		"event": "session.service_account.last_token_request_not_recorded", "service_id": f.account.ServiceID.String(),
+		"service_account_id": f.account.ID.String(), "error_kind": "connection"}, record)
+
+	f.source.err = errUndecodableCredential
+	f.account.Version++
+	_, err := f.svc.ServiceAccountToken(context.Background(), f.request)
+	require.ErrorIs(t, err, ErrServiceAccountDecryption, "the failure stays the failure it was")
 }

@@ -79,8 +79,8 @@ const (
 	StageGrantAuthorization FailureStage = "grant_authorization"
 	// StageSessionLookup means the broker was reading and decrypting the user's stored session for the service.
 	StageSessionLookup FailureStage = "session_lookup"
-	// StageRefresh means the broker was renewing the session's access token with its refresh token, or found that
-	// it cannot.
+	// StageRefresh means the broker was requesting a token from the provider, or found that it cannot: a refresh for
+	// a user session, or a token request for an agent's linked service account.
 	StageRefresh FailureStage = "refresh"
 	// StageScopeValidation means the broker was checking that the session's scopes cover the scopes that the grant
 	// gives the agent for the service.
@@ -203,17 +203,20 @@ const (
 	// DetailRefreshRejected means the provider rejected the session's refresh token with `invalid_grant`, now or on
 	// an earlier refresh, so the user must reconnect the service.
 	DetailRefreshRejected FailureDetail = "refresh_rejected"
-	// DetailProviderClientRejected means the provider answered the refresh with `invalid_client` or
-	// `unauthorized_client`, so fix the client credentials or registration of the service.
+	// DetailProviderClientRejected means the provider answered the refresh, or the token request for a service
+	// account, with `invalid_client` or `unauthorized_client`, so fix the client credentials or registration of the
+	// service, or the credential of the service account.
 	DetailProviderClientRejected FailureDetail = "provider_client_rejected"
 	// DetailProviderRejected means the provider refused the refresh with a 4xx error that is neither a client
-	// rejection nor `invalid_grant`.
+	// rejection nor `invalid_grant`, or refused the token request for a service account with a 4xx error that is no
+	// client rejection, including `invalid_grant`.
 	DetailProviderRejected FailureDetail = "provider_rejected"
 	// DetailProviderUnavailable means the provider's token endpoint was unreachable, timed out or answered 429 or
-	// 5xx during refresh, or signing the client assertion failed.
+	// 5xx during refresh or a token request for a service account, or signing the assertion failed.
 	DetailProviderUnavailable FailureDetail = "provider_unavailable"
 	// DetailProviderResponseInvalid means the provider answered the refresh with a success status but a malformed or
-	// oversized body, or one without an access token.
+	// oversized body, or one without an access token. For a service account it also means a redirect, a token type
+	// other than `Bearer`, a lifetime of zero or less, or a token that lacks a requested scope.
 	DetailProviderResponseInvalid FailureDetail = "provider_response_invalid"
 	// DetailSessionRepositoryUnavailable means the broker could not read or lock the stored session, or read the
 	// service registration for a refresh.
@@ -224,7 +227,8 @@ const (
 	DetailSessionChanged FailureDetail = "session_changed"
 	// DetailRefreshedTokenExpired means the access token of the unchanged session expired before the broker
 	// released it, twice in a row, so the broker returned no token. It points to short provider token lifetimes or
-	// slow refreshes, not to a reconnect. A retry renews the token.
+	// slow refreshes, not to a reconnect. A retry renews the token. It also means that a token the provider issued
+	// for a service account expired before the broker released it.
 	DetailRefreshedTokenExpired FailureDetail = "refreshed_token_expired"
 	// DetailSessionDecryptionFailed means the broker could not decrypt the session's stored tokens or the service's
 	// client secret, so check the encryption keys.
@@ -236,7 +240,8 @@ const (
 	// rejection, to the session store.
 	DetailSessionPersistenceFailed FailureDetail = "session_persistence_failed"
 	// DetailSessionConfiguration means the service's OAuth2 registration is missing, invalid or incomplete for a
-	// refresh, or no key is configured to sign client assertions.
+	// refresh, or no key is configured to sign client assertions. For a service account it means that its credential or service has
+	// no usable token endpoint or `resource` parameter.
 	DetailSessionConfiguration FailureDetail = "session_configuration"
 	// DetailCredentialSourceUnavailable means no credential files are configured for the service, or the broker could
 	// not read them during refresh.
@@ -345,6 +350,10 @@ func NewDiagnosticFor(category id.SubjectCategory, stage FailureStage, detail Fa
 	d := NewDiagnostic(stage, detail)
 	if category == id.SubjectCategoryAgent && d.action == RecoveryReconsent {
 		d.action, d.target = RecoveryFixConfiguration, TargetAgentDelegation
+	}
+	if category == id.SubjectCategoryAgent && (detail == DetailProviderClientRejected || detail == DetailProviderRejected || detail == DetailSessionConfiguration) {
+		// The repair is the linked account's credential, its ceiling or its service.
+		d.action, d.target = RecoveryFixConfiguration, TargetServiceAccount
 	}
 	if category == id.SubjectCategoryAgent && detail == DetailAgentMissing {
 		// An agent subject naming an agent that is not registered, for example one an

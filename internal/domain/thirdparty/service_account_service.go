@@ -2,6 +2,7 @@ package thirdparty
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -77,6 +78,9 @@ type ServiceAccountView struct {
 	Status        model.ServiceAccountStatus
 	FailureReason *model.ServiceAccountFailureReason
 	Narrowing     model.Narrowing
+	// LastTokenRequest is nil until a token request with the current credential has an outcome,
+	// and always for a stored JWT. It takes no part in Status.
+	LastTokenRequest *model.ServiceAccountLastTokenRequest
 }
 
 // ServiceAccountService manages service accounts of third-party services. It encrypts each
@@ -89,6 +93,15 @@ type ServiceAccountService struct {
 	links      ServiceAccountLinkChecker
 	now        func() time.Time
 	logger     *slog.Logger
+	// allowInsecureTokenEndpoints accepts an HTTP token endpoint stored with a credential.
+	allowInsecureTokenEndpoints bool
+}
+
+// WithInsecureTokenEndpoints sets whether a credential may state an HTTP token endpoint on a host
+// other than loopback, as security.skip_thirdparty_https_validation does for services.
+func (s *ServiceAccountService) WithInsecureTokenEndpoints(allow bool) *ServiceAccountService {
+	s.allowInsecureTokenEndpoints = allow
+	return s
 }
 
 // NewServiceAccountService creates the service-account workflow.
@@ -129,7 +142,7 @@ func (s *ServiceAccountService) Create(ctx context.Context, operator id.Principa
 		return nil, &model.ServiceAccountValidationError{Message: "credential is required"}
 	}
 	now := s.now().UTC()
-	validated, err := s.validateCredential(ctx, operator, serviceID, nil, operationCreate, *request.Credential, now)
+	validated, err := s.validateCredential(ctx, operator, serviceID, nil, operationCreate, request.Kind, *request.Credential, now)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +239,7 @@ func (s *ServiceAccountService) Update(ctx context.Context, operator id.Principa
 	now := s.now().UTC()
 	var validated *model.ValidatedCredential
 	if request.Credential != nil {
-		if validated, err = s.validateCredential(ctx, operator, serviceID, &accountID, operationUpdate, *request.Credential, now); err != nil {
+		if validated, err = s.validateCredential(ctx, operator, serviceID, &accountID, operationUpdate, stored.Kind, *request.Credential, now); err != nil {
 			return nil, "", err
 		}
 	}
@@ -263,8 +276,7 @@ func (s *ServiceAccountService) applyUpdate(ctx context.Context, operator id.Pri
 	}
 
 	changes := []string{}
-	rotated := validated != nil && (validated.Summary.Fingerprint != stored.Summary.Fingerprint ||
-		validated.Summary.Format != stored.Summary.Format || validated.Summary.Use != stored.Summary.Use)
+	rotated := validated != nil && (!validated.Summary.Equal(stored.Summary) || s.clientSecretDiffers(ctx, stored, validated))
 	if rotated {
 		changes = append(changes, changeCredential)
 	}
@@ -284,6 +296,7 @@ func (s *ServiceAccountService) applyUpdate(ctx context.Context, operator id.Pri
 	var err error
 	if rotated {
 		candidate.Summary, candidate.CredentialExpiresAt = validated.Summary, validated.ExpiresAt
+		candidate.LastTokenRequest = model.ServiceAccountLastTokenRequest{}
 		if candidate.Credential, err = s.encrypt(ctx, operator, &candidate, operationUpdate, validated.Document); err != nil {
 			return nil, "", err
 		}
@@ -372,9 +385,56 @@ func updateEvent(changes []string) string {
 	}
 }
 
+// clientSecretDiffers compares the submitted client secret with the stored one in constant time. A
+// client secret has no fingerprint, so an equal summary cannot tell a rotation from a repeated
+// write. This is the only place where an administrative write decrypts a stored credential. A stored
+// credential that cannot be read counts as different.
+func (s *ServiceAccountService) clientSecretDiffers(ctx context.Context, stored *model.ServiceAccount, validated *model.ValidatedCredential) bool {
+	if validated.Summary.Format != model.CredentialFormatClientSecret {
+		return false
+	}
+	submittedDocument, err := validated.Document.GetPlaintext()
+	if err != nil {
+		return true
+	}
+	submitted, err := decodeClientSecret([]byte(submittedDocument))
+	if err != nil {
+		return true
+	}
+	ciphertext, err := stored.Credential.GetCiphertext()
+	if err != nil {
+		return true
+	}
+	storedDocument, err := s.encryption.Decrypt(ctx, ciphertext, domainencryption.NewServiceBranchKeySubject(stored.ServiceID).EncryptionContext())
+	if err != nil {
+		return true
+	}
+	defer clear(storedDocument)
+	current, err := decodeClientSecret(storedDocument)
+	if err != nil {
+		return true
+	}
+	return subtle.ConstantTimeCompare([]byte(submitted), []byte(current)) != 1
+}
+
+func decodeClientSecret(document []byte) (string, error) {
+	decoded, err := model.DecodeServiceAccountCredential(document)
+	if err != nil {
+		return "", err
+	}
+	if decoded.ClientSecret == nil {
+		return "", model.ErrCredentialDocumentInvalid
+	}
+	return decoded.ClientSecret.ClientSecret.GetPlaintext()
+}
+
 func (s *ServiceAccountService) view(account *model.ServiceAccount, now time.Time) *ServiceAccountView {
 	status, reason := account.StatusAt(now)
-	return &ServiceAccountView{Account: account, Status: status, FailureReason: reason, Narrowing: account.Narrowing()}
+	view := &ServiceAccountView{Account: account, Status: status, FailureReason: reason, Narrowing: account.Narrowing()}
+	if view.Narrowing != model.NarrowingNone && account.LastTokenRequest.Recorded() {
+		view.LastTokenRequest = &account.LastTokenRequest
+	}
+	return view
 }
 
 func (s *ServiceAccountService) auditArgs(event string, operator id.Principal, account *model.ServiceAccount) []any {
@@ -390,8 +450,8 @@ func (s *ServiceAccountService) auditArgs(event string, operator id.Principal, a
 	}
 }
 
-func (s *ServiceAccountService) validateCredential(ctx context.Context, operator id.Principal, serviceID id.ServiceID, accountID *id.ServiceAccountID, operation string, input model.ServiceAccountCredentialInput, now time.Time) (*model.ValidatedCredential, error) {
-	validated, err := model.ValidateServiceAccountCredential(input, now)
+func (s *ServiceAccountService) validateCredential(ctx context.Context, operator id.Principal, serviceID id.ServiceID, accountID *id.ServiceAccountID, operation string, kind model.ServiceAccountKind, input model.ServiceAccountCredentialInput, now time.Time) (*model.ValidatedCredential, error) {
+	validated, err := model.ValidateServiceAccountCredential(kind, input, model.CredentialValidationOptions{Now: now, AllowInsecureTokenEndpoints: s.allowInsecureTokenEndpoints})
 	if err != nil {
 		var rejection *model.CredentialValidationError
 		if errors.As(err, &rejection) {

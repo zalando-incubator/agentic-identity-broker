@@ -107,6 +107,9 @@ const (
 	// OperationCodeExchange means connecting the user to the service failed, while starting the authorization or
 	// while exchanging the authorization code on the callback. Token exchanges never report it.
 	OperationCodeExchange Operation = "code_exchange"
+	// OperationServiceAccountToken means the broker could not obtain a token from the provider for an agent's
+	// linked service account.
+	OperationServiceAccountToken Operation = "service_account_token"
 )
 
 type ErrorDetail string
@@ -136,20 +139,24 @@ const (
 	DetailSessionChanged ErrorDetail = "session_changed"
 	// DetailRefreshedTokenExpired means the access token of the unchanged session expired before the broker
 	// released it, twice in a row, so the broker released no token. It points to short provider token lifetimes
-	// or slow refreshes, not to a reconnect. A retry renews the token.
+	// or slow refreshes, not to a reconnect. A retry renews the token. It also means that a token the provider
+	// issued for a service account expired before the broker released it.
 	DetailRefreshedTokenExpired ErrorDetail = "refreshed_token_expired"
 	// DetailProviderClientRejected means the provider answered with a 4xx `invalid_client` or `unauthorized_client`
-	// error, so fix the client credentials or the client registration of the service.
+	// error, so fix the client credentials or the client registration of the service, or the credential of the
+	// service account.
 	DetailProviderClientRejected ErrorDetail = "provider_client_rejected"
 	// DetailProviderRejected means the provider's token endpoint refused the request with a 4xx error that is
 	// neither a client rejection nor a refresh `invalid_grant`. At the callback, this includes an authorization
-	// code that the provider no longer accepts.
+	// code that the provider no longer accepts. For a service account it includes `invalid_grant`.
 	DetailProviderRejected ErrorDetail = "provider_rejected"
 	// DetailProviderUnavailable means the provider's token endpoint was unreachable, timed out or answered 429 or
-	// 5xx, or signing the client assertion failed. The dependency is `signing` for the signing case.
+	// 5xx, or signing the client assertion or a service account's assertion failed. The dependency is `signing` for
+	// the signing case.
 	DetailProviderUnavailable ErrorDetail = "provider_unavailable"
 	// DetailProviderResponseInvalid means the provider answered a refresh with a success status but a malformed or
-	// oversized body, or one without an access token.
+	// oversized body, or one without an access token. For a service account it also means a redirect, a token type
+	// other than `Bearer`, a lifetime of zero or less, or a token that lacks a requested scope.
 	DetailProviderResponseInvalid ErrorDetail = "provider_response_invalid"
 	// DetailCredentialSourceUnavailable means no credential files are configured for the service, the broker could not
 	// read them, or the recorded client ID is missing or differs from the configured one. A token exchange reports the
@@ -169,7 +176,8 @@ const (
 	// session, so check the storage backend. The session sweep stops at this failure instead of counting it.
 	DetailPersistenceFailed ErrorDetail = "persistence_failed"
 	// DetailConfiguration means the service's OAuth2 registration is missing, invalid or incomplete, so fix the service
-	// configuration.
+	// configuration. For a service account it means that its credential or service has no usable token endpoint or `resource`
+	// parameter.
 	DetailConfiguration ErrorDetail = "configuration"
 	// DetailCallerCanceled means the request was canceled, or its deadline passed, before the session operation
 	// finished. A refresh that other requests share keeps running and reports its own result.
@@ -238,7 +246,7 @@ type ErrorMetadata struct {
 
 func NewErrorMetadata(operation Operation, detail ErrorDetail) ErrorMetadata {
 	switch operation {
-	case OperationSessionLookup, OperationRefresh, OperationScopeValidation, OperationCodeExchange:
+	case OperationSessionLookup, OperationRefresh, OperationScopeValidation, OperationCodeExchange, OperationServiceAccountToken:
 	default:
 		operation = OperationUnknown
 	}

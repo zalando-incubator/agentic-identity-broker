@@ -88,6 +88,7 @@ type Storage interface {
 	DiscoveryStatusWriter() ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
 	ServiceAccounts() ports.ServiceAccountRepository
 	ServiceAccountCeilings() ports.ServiceAccountCeilingReader
+	ServiceAccountLastTokenRequests() ports.ServiceAccountLastTokenRequestRepository
 	ServiceAccountSessions() ports.ServiceAccountSessionRepository
 	ServiceAccountSessionSweep() ports.ServiceAccountSessionSweepRepository
 	UserGrants() ports.UserGrantRepository
@@ -1207,7 +1208,8 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 		Services:           admin.NewServicesHandler(app.ProviderService, b.config, b.logger),
 		ProtectedResources: admin.NewProtectedResourcesHandler(app.ProviderService, b.logger),
 		ServiceAccounts: admin.NewServiceAccountsHandler(
-			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), b.storage.ServiceAccountLinks(), time.Now, b.logger),
+			thirdparty.NewServiceAccountService(b.storage.ServiceAccounts(), encryptor, b.storage.Services(), b.storage.ServiceAccountLinks(), time.Now, b.logger).
+				WithInsecureTokenEndpoints(b.config.Security.SkipThirdpartyHTTPSValidation),
 			app.ProviderService, b.logger),
 		PermissionSets:   admin.NewPermissionSetsHandler(app.PermissionSetService, app.ProviderService, b.logger).WithCapabilities(app.CapabilityService).WithServices(app.ProviderService),
 		CapabilityGroups: admin.NewCapabilityGroupsHandler(app.CapabilityService, app.ProviderService, b.logger),
@@ -1584,16 +1586,30 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 			return nil, fmt.Errorf("failed to create token exchange service: %w", err)
 		}
 		tokenExchangeService.WithCapabilities(app.CapabilityService)
-		storedJWTSource, err := oauth2session.NewStoredJWTSource(encryptor)
+		// A token request carries a credential, so its client never follows a redirect.
+		tokenRequestClient := &http.Client{
+			Transport: upstreamClient.Transport, Timeout: upstreamClient.Timeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
+		jwtBearerSource, err := oauth2session.NewJWTBearerSource(encryptor, tokenRequestClient, b.config.Security.SkipThirdpartyHTTPSValidation, time.Now)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create stored JWT source: %w", err)
+			return nil, fmt.Errorf("failed to create JWT-bearer source: %w", err)
+		}
+		clientCredentialsSource, err := oauth2session.NewClientCredentialsSource(encryptor, b.storage.Services(), tokenRequestClient, discoveryTokenClient,
+			b.config.Security.SkipThirdpartyHTTPSValidation, time.Now)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create client-credentials source: %w", err)
 		}
 		serviceAccountSessions, err := oauth2session.NewServiceAccountSessionService(
 			b.storage.ServiceAccountSessions(),
 			b.storage.ServiceAccounts(),
 			b.storage.AgentServiceAccountLinks(),
 			encryptor,
-			map[model.ServiceAccountKind]oauth2session.TokenSource{model.ServiceAccountKindJWTBearer: storedJWTSource},
+			map[model.ServiceAccountKind]oauth2session.TokenSource{
+				model.ServiceAccountKindJWTBearer:         jwtBearerSource,
+				model.ServiceAccountKindClientCredentials: clientCredentialsSource,
+			},
+			b.storage.ServiceAccountLastTokenRequests(),
 			time.Now,
 			b.logger,
 		)

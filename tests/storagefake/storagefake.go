@@ -19,49 +19,50 @@ import (
 
 // Repositories holds the repository returned by each Storage accessor of the same name.
 type Repositories struct {
-	Users                          ports.UserRepository
-	Agents                         ports.AgentRepository
-	Services                       ports.ThirdpartyOAuth2ProviderRepository
-	DiscoveryStatusWriter          ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
-	ServiceAccounts                ports.ServiceAccountRepository
-	ServiceAccountCeilings         ports.ServiceAccountCeilingReader
-	ServiceAccountSessions         ports.ServiceAccountSessionRepository
-	ServiceAccountSessionSweep     ports.ServiceAccountSessionSweepRepository
-	AgentGrants                    ports.AgentGrantRepository
-	AgentGrantAgents               ports.AgentGrantAgentReader
-	AgentServiceAccountLinks       ports.AgentServiceAccountLinkLoader
-	AgentDefinitions               ports.AgentDefinitionSnapshotReader
-	ServiceAccountLinks            ports.ServiceAccountLinkRepository
-	UserGrants                     ports.UserGrantRepository
-	UserSessions                   ports.UserSessionRepository
-	UserGrantQueries               ports.UserGrantQueryRepository
-	UserSessionQueries             ports.UserSessionQueryRepository
-	ServiceSessionReferences       ports.ServiceSessionReferenceCounter
-	PermissionSetGrantReferences   ports.PermissionSetGrantReferenceCounter
-	CapabilityGrantReferences      ports.CapabilityGrantReferenceCounter
-	SessionRefresh                 ports.UserSessionRefreshRepository
-	SessionExpiry                  ports.UserSessionExpiryRepository
-	SessionHealth                  ports.UserSessionHealthRepository
-	ToolApprovals                  ports.ToolApprovalRepository
-	ToolApprovalQueries            ports.ToolApprovalQueryRepository
-	ToolApprovalMetrics            ports.ToolApprovalMetricsRepository
-	ApprovalSyncState              ports.ApprovalSyncStateRepository
-	PermissionSets                 ports.PermissionSetRepository
-	CapabilityGroups               ports.CapabilityGroupRepository
-	Capabilities                   ports.CapabilityRepository
-	AgentPermissionSetReferences   ports.AgentPermissionSetReferenceRepository
-	CapabilityModelWriteLock       ports.CapabilityModelWriteLock
-	BrokerCredentials              ports.ClientCredentialRepository
-	SigningKeys                    ports.SigningKeyRepository
-	SigningKeyBootstrapCoordinator ports.SigningKeyBootstrapCoordinator
-	AuthorizationCodes             ports.AuthorizationCodeRepository
-	RefreshTokenSessions           ports.RefreshTokenSessionRepository
-	PKCESessions                   ports.PKCESessionRepository
-	ClientAssertionReplays         ports.ClientAssertionReplayRepository
-	DomainEvents                   ports.DomainEventAppender
-	DomainEventRetention           ports.DomainEventRetention
-	DomainEventReferences          ports.DomainEventReferenceReader
-	DomainEventOwners              ports.DomainEventOwnerReader
+	Users                           ports.UserRepository
+	Agents                          ports.AgentRepository
+	Services                        ports.ThirdpartyOAuth2ProviderRepository
+	DiscoveryStatusWriter           ports.ThirdpartyOAuth2ProviderDiscoveryStatusWriter
+	ServiceAccounts                 ports.ServiceAccountRepository
+	ServiceAccountCeilings          ports.ServiceAccountCeilingReader
+	ServiceAccountLastTokenRequests ports.ServiceAccountLastTokenRequestRepository
+	ServiceAccountSessions          ports.ServiceAccountSessionRepository
+	ServiceAccountSessionSweep      ports.ServiceAccountSessionSweepRepository
+	AgentGrants                     ports.AgentGrantRepository
+	AgentGrantAgents                ports.AgentGrantAgentReader
+	AgentServiceAccountLinks        ports.AgentServiceAccountLinkLoader
+	AgentDefinitions                ports.AgentDefinitionSnapshotReader
+	ServiceAccountLinks             ports.ServiceAccountLinkRepository
+	UserGrants                      ports.UserGrantRepository
+	UserSessions                    ports.UserSessionRepository
+	UserGrantQueries                ports.UserGrantQueryRepository
+	UserSessionQueries              ports.UserSessionQueryRepository
+	ServiceSessionReferences        ports.ServiceSessionReferenceCounter
+	PermissionSetGrantReferences    ports.PermissionSetGrantReferenceCounter
+	CapabilityGrantReferences       ports.CapabilityGrantReferenceCounter
+	SessionRefresh                  ports.UserSessionRefreshRepository
+	SessionExpiry                   ports.UserSessionExpiryRepository
+	SessionHealth                   ports.UserSessionHealthRepository
+	ToolApprovals                   ports.ToolApprovalRepository
+	ToolApprovalQueries             ports.ToolApprovalQueryRepository
+	ToolApprovalMetrics             ports.ToolApprovalMetricsRepository
+	ApprovalSyncState               ports.ApprovalSyncStateRepository
+	PermissionSets                  ports.PermissionSetRepository
+	CapabilityGroups                ports.CapabilityGroupRepository
+	Capabilities                    ports.CapabilityRepository
+	AgentPermissionSetReferences    ports.AgentPermissionSetReferenceRepository
+	CapabilityModelWriteLock        ports.CapabilityModelWriteLock
+	BrokerCredentials               ports.ClientCredentialRepository
+	SigningKeys                     ports.SigningKeyRepository
+	SigningKeyBootstrapCoordinator  ports.SigningKeyBootstrapCoordinator
+	AuthorizationCodes              ports.AuthorizationCodeRepository
+	RefreshTokenSessions            ports.RefreshTokenSessionRepository
+	PKCESessions                    ports.PKCESessionRepository
+	ClientAssertionReplays          ports.ClientAssertionReplayRepository
+	DomainEvents                    ports.DomainEventAppender
+	DomainEventRetention            ports.DomainEventRetention
+	DomainEventReferences           ports.DomainEventReferenceReader
+	DomainEventOwners               ports.DomainEventOwnerReader
 }
 
 // Storage implements app.Storage without transactions or network I/O.
@@ -77,11 +78,12 @@ func New() *Storage {
 	signingKeys := &signingKeyRepository{keys: make(map[id.KeyID]*domstorage.SigningKey)}
 	events := &domainEventRepository{}
 	return &Storage{Repos: Repositories{
-		Users:                 struct{ ports.UserRepository }{},
-		Agents:                agentRepository{},
-		Services:              providers,
-		DiscoveryStatusWriter: providers,
-		ServiceAccounts:       struct{ ports.ServiceAccountRepository }{},
+		Users:                           struct{ ports.UserRepository }{},
+		Agents:                          agentRepository{},
+		Services:                        providers,
+		DiscoveryStatusWriter:           providers,
+		ServiceAccounts:                 struct{ ports.ServiceAccountRepository }{},
+		ServiceAccountLastTokenRequests: noLastTokenRequests{},
 		ServiceAccountSessions: struct {
 			ports.ServiceAccountSessionRepository
 		}{},
@@ -173,6 +175,9 @@ func (d agentDefinitions) GetWithServiceAccountLinks(ctx context.Context, agentI
 
 func (s *Storage) ServiceAccountCeilings() ports.ServiceAccountCeilingReader {
 	return s.Repos.ServiceAccountCeilings
+}
+func (s *Storage) ServiceAccountLastTokenRequests() ports.ServiceAccountLastTokenRequestRepository {
+	return s.Repos.ServiceAccountLastTokenRequests
 }
 func (s *Storage) ServiceAccountSessions() ports.ServiceAccountSessionRepository {
 	return s.Repos.ServiceAccountSessions
@@ -872,6 +877,17 @@ func (noServiceAccountSessions) ListServiceAccountSessions(context.Context, id.S
 
 func (noServiceAccountSessions) DeleteUnchanged(context.Context, id.SessionID, time.Time) (bool, error) {
 	return false, nil
+}
+
+// noLastTokenRequests discards the outcomes of token requests.
+type noLastTokenRequests struct{}
+
+func (noLastTokenRequests) RecordTokenSuccess(context.Context, id.ServiceID, id.ServiceAccountID, int64, time.Time) error {
+	return nil
+}
+
+func (noLastTokenRequests) RecordTokenFailure(context.Context, id.ServiceID, id.ServiceAccountID, int64, time.Time, model.TokenRequestFailureClass) error {
+	return nil
 }
 
 // noServiceAccountLinks reports that no agent links a service account.

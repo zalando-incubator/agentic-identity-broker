@@ -629,6 +629,8 @@ Logs, spans, and metrics use the following bounded attributes:
 | `token_exchange.recovery_target` | `consent`, `agent_delegation`, `service_account`, `subject_identity`, `calling_client`, `provider_session`, `broker_configuration`, `none` |
 | `token_exchange.exchange_kind` | `third_party`, `impersonation`. ExtProc uses `unknown` when the broker profile is not observable. |
 
+Stage `refresh` means that the broker requested a token from the provider and failed. For a user session this is a refresh; for an agent's service account it is a [token request](#failed-service-account-token-requests).
+
 Successful logs and spans omit failure-only stage/detail fields. Successful metric observations use `none` for those fields.
 Recovery values are diagnostic recommendations, not instructions for automatic retries.
 
@@ -669,6 +671,26 @@ For an agent subject, nobody can consent: an administrator repairs the agent's g
 | `account_decryption_failed` | `session_lookup` | `infrastructure_error` | `fix_configuration` | `broker_configuration` | The stored credential could not be decrypted. |
 
 Service-account session read, encryption and persistence failures reuse the `session_*` details. `subject_category_unsupported` is produced only by the approval endpoints. The exchange kind stays `third_party`.
+
+#### Failed service-account token requests
+
+For a service account whose credential is not a stored JWT, the exchange requests a token from the provider. A failure is always `500 server_error` without `error_uri` and `subject_category`, never a denial. The audit record names the account in `token_exchange.service_account.id` and carries `token_exchange.session.operation` = `service_account_token`. `token_exchange.session.status_code` and `token_exchange.session.oauth_code` hold the provider's HTTP status and error code when it answered with one; a code that is not a registered OAuth error code is recorded as `unknown`.
+
+The account's status resource shows the same failure as `last_token_request.failure_class`:
+
+| `failure_class` | `token_exchange.failure_detail` | `token_exchange.session.dependency` | Recovery action | Recovery target |
+|---|---|---|---|---|
+| `provider_unavailable` | `provider_unavailable` | `provider` | `retry` | `none` |
+| `provider_client_rejected` | `provider_client_rejected` | `provider` | `fix_configuration` | `service_account` |
+| `provider_rejected` | `provider_rejected` | `provider` | `fix_configuration` | `service_account` |
+| `provider_response_invalid` | `provider_response_invalid` | `provider` | `retry` | `none` |
+| `signing_failed` | `provider_unavailable` | `signing` | `retry` | `none` |
+| `credential_unreadable` | `account_decryption_failed` | `encryption` | `fix_configuration` | `broker_configuration` |
+| `configuration` | `session_configuration` | `none` | `fix_configuration` | `service_account` |
+
+For a user session, `provider_client_rejected` and `session_configuration` keep the recovery target `broker_configuration`, and `provider_rejected` keeps `retry` with the target `none`.
+
+`refreshed_token_expired` also means that a token the provider issued for a service account expired before the broker released it. A retry obtains a new one. An expired stored JWT stays `account_not_ready`. `provider_rejected` includes `invalid_grant` for a service account, for example when the provider no longer knows the key.
 
 Human impersonation uses different session diagnostics from third-party token-vault exchange. These consent conditions, and the shared grant details above, return `400 invalid_grant` with the consent `error_uri` and `reconsent` targeting `consent`. A repository error instead returns `500 server_error` with `grant_repository_unavailable` or `session_repository_unavailable` and no recovery URI.
 

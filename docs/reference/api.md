@@ -159,11 +159,11 @@ Each admin endpoint requires `X-Remote-User`. The proxy enforces administrator p
 | PATCH | `/api/services/{service-id}/protected-resources/{resource}` | Rename a protected-resource URI. |
 | DELETE | `/api/services/{service-id}/protected-resources/{resource}` | Remove a protected-resource URI. |
 | GET | `/api/services/{service-id}/service-accounts` | List the service's service accounts (bare array, ordered by `canonical_id`; no credentials). |
-| POST | `/api/services/{service-id}/service-accounts` | Attach a service account with a stored credential. |
+| POST | `/api/services/{service-id}/service-accounts` | Attach a service account of kind `jwt_bearer` or `client_credentials` with its credential. |
 | GET | `/api/services/{service-id}/service-accounts/{service-account-id}` | Read one service account by UUID or `canonical_id`. |
 | PUT | `/api/services/{service-id}/service-accounts/{service-account-id}` | Rotate the credential, change the ceiling or rename (optional `If-Match`). |
 | DELETE | `/api/services/{service-id}/service-accounts/{service-account-id}` | Remove a service account and its credential (optional `If-Match`). |
-| GET | `/api/services/{service-id}/service-accounts/{service-account-id}/status` | Read whether the account is `ready` or `failed`. |
+| GET | `/api/services/{service-id}/service-accounts/{service-account-id}/status` | Read whether the account is `ready` or `failed`, and the outcome of its last token request. |
 
 ### Protected-resource discovery
 

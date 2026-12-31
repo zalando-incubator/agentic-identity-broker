@@ -70,6 +70,7 @@ type Adapter struct {
 	serviceAccountLinks          ports.ServiceAccountLinkRepository
 	serviceAccounts              ports.ServiceAccountRepository
 	serviceAccountCeilings       ports.ServiceAccountCeilingReader
+	lastTokenRequests            ports.ServiceAccountLastTokenRequestRepository
 	serviceAccountSessions       *postgres.ServiceAccountSessionRepository
 	domainEvents                 ports.DomainEventAppender
 	domainEventRetention         ports.DomainEventRetention
@@ -162,6 +163,7 @@ func newPostgresAdapter(config *ports.StorageConfig, logger *slog.Logger) (*Adap
 		serviceAccountLinks:          postgres.NewServiceAccountLinkRepository(pgAdapter),
 		serviceAccounts:              serviceAccounts,
 		serviceAccountCeilings:       serviceAccounts,
+		lastTokenRequests:            postgres.NewServiceAccountLastTokenRequestRepository(pgAdapter),
 		serviceAccountSessions:       postgres.NewServiceAccountSessionRepository(pgAdapter),
 		domainEvents:                 pgAdapter,
 		domainEventRetention:         pgAdapter,
@@ -266,6 +268,11 @@ func (a *Adapter) ServiceAccounts() ports.ServiceAccountRepository {
 // ServiceAccountCeilings returns the credential-free batch ceiling reader.
 func (a *Adapter) ServiceAccountCeilings() ports.ServiceAccountCeilingReader {
 	return a.serviceAccountCeilings
+}
+
+// ServiceAccountLastTokenRequests returns the repository of last-token-request outcomes.
+func (a *Adapter) ServiceAccountLastTokenRequests() ports.ServiceAccountLastTokenRequestRepository {
+	return a.lastTokenRequests
 }
 
 // ServiceAccountSessions returns the agent-kind session repository.

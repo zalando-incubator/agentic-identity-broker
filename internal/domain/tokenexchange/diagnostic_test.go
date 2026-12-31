@@ -281,3 +281,32 @@ func TestResourceCauseDoesNotDependOnDescription(t *testing.T) {
 	assert.False(t, IsResourceNotConfigured(NewInvalidTargetError(missing.Description())))
 	assert.False(t, IsResourceAmbiguous(NewInvalidTargetError(ambiguous.Description())))
 }
+
+func TestServiceAccountTokenRequestDiagnostics(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		detail  oauth2session.ErrorDetail
+		want    FailureDetail
+		outcome Outcome
+		action  RecoveryAction
+		target  RecoveryTarget
+	}{
+		{oauth2session.DetailProviderUnavailable, DetailProviderUnavailable, OutcomeInfrastructureError, RecoveryRetry, TargetNone},
+		{oauth2session.DetailProviderClientRejected, DetailProviderClientRejected, OutcomeConfigurationError, RecoveryFixConfiguration, TargetServiceAccount},
+		{oauth2session.DetailProviderRejected, DetailProviderRejected, OutcomeInfrastructureError, RecoveryFixConfiguration, TargetServiceAccount},
+		{oauth2session.DetailProviderResponseInvalid, DetailProviderResponseInvalid, OutcomeInfrastructureError, RecoveryRetry, TargetNone},
+		{oauth2session.DetailConfiguration, DetailSessionConfiguration, OutcomeConfigurationError, RecoveryFixConfiguration, TargetServiceAccount},
+		{oauth2session.DetailRefreshedTokenExpired, DetailRefreshedTokenExpired, OutcomeInfrastructureError, RecoveryRetry, TargetNone},
+	} {
+		t.Run(string(tc.detail), func(t *testing.T) {
+			err := oauth2session.NewOperationError(oauth2session.NewErrorMetadata(oauth2session.OperationServiceAccountToken, tc.detail), errors.New("cause"))
+			agent := sessionDiagnosticFor(id.SubjectCategoryAgent, err)
+			assert.Equal(t, StageRefresh, agent.Stage())
+			assert.Equal(t, tc.want, agent.Detail())
+			assert.Equal(t, tc.outcome, agent.Outcome())
+			assert.Equal(t, tc.action, agent.RecoveryAction())
+			assert.Equal(t, tc.target, agent.RecoveryTarget())
+			assert.Equal(t, NewDiagnostic(StageRefresh, tc.want), sessionDiagnostic(err), "a human diagnostic keeps its recovery")
+		})
+	}
+}

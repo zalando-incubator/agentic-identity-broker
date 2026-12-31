@@ -27,8 +27,9 @@ spans:
   jwks.fetch: Returns the JSON Web Key Set that the URL or file adapter holds, and fails when the set is stale. The URL adapter fetches the set on the first call.
   oauth2.token_proxy: Forwards a token request to the upstream authorization server and returns its response.
   oauth2session.background_refresh: Third-party session refresh in the background. It is a new root span, with a link to the span of the request that triggered the refresh.
-  oauth2session.service_account_acquire: Obtains a service-account token for the requests that share one acquisition and replaces the service-account session, unless a later account version is already cached. It is a new root span, with a link to the span of the request that started it, because it continues when that request stops waiting.
-  oauth2session.service_account_token: Returns the token of the linked service account for an agent-subject exchange. Reads the account, repeats the ceiling check, refuses an account that is not ready, then reuses the service-account session or obtains a token from the account's token source and replaces the session.
+  oauth2session.service_account_acquire: Obtains a service-account token for the requests that share one acquisition and replaces the service-account session, unless a later account version is already cached. For every credential except a stored JWT it includes the token request to the provider. It is a new root span, with a link to the span of the request that started it, because it continues when that request stops waiting.
+  oauth2session.service_account_token_request: Requests a token for a service account at the provider's token endpoint, once and without following a redirect. `error.type` is the detail of a failure.
+  oauth2session.service_account_token: Returns the token of the linked service account for an agent-subject exchange. Reads the account, repeats the ceiling check, refuses an account that is not ready, then reuses the service-account session or obtains a token from the account's token source and replaces the session. The token source returns the stored JWT or requests a token from the provider.
   storage.add_protected_resource.thirdparty_provider: Adds a protected resource to a third-party service and increments the service version. A resource of another service is a `conflict`.
   storage.append.domain_event: Inserts a ledger row through the connection pool, outside the state-change transaction.
   storage.approve.tool_approval: Transitions a pending tool approval to approved in PostgreSQL.
@@ -172,6 +173,7 @@ spans:
   storage.update.agent: Updates an agent and replaces its client URIs, in a transaction that also checks that its permission sets and required services exist.
   storage.update.capability_group: Replaces a capability group and its capabilities, in a serializable transaction that it tries up to three times. Removing a capability that a permission set includes or an active user grant holds is a `conflict`.
   storage.update.permission_set: Updates a permission set and replaces its capability entries, in a serializable transaction that it tries up to three times. It first checks that the agents that declare the set are unchanged; a changed agent is a `conflict`.
+  storage.record_last_token_request.service_account: Stores the outcome of a service account's last token request without changing the account's version, unless the account changed or a later outcome is recorded.
   storage.update.service_account: Updates a service account and increments its version, optionally only at an expected version.
   storage.update.thirdparty_provider: Updates a third-party service, optionally only at an expected version. Changing the issuer or the resource of a service that has user sessions is a `conflict`.
   storage.update.user_grant: Updates the validity and the granted permission sets of a user grant, in a transaction that also checks that the permission sets exist.

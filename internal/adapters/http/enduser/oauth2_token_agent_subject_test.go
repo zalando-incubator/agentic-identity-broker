@@ -16,6 +16,8 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/id"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/model"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/oauth2session"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/tokenexchange"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/ptr"
 )
@@ -133,4 +135,79 @@ func TestAgentSubjectExchangeDependencyFailureIsLoggedAtError(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, writer.Code)
 	assert.NotContains(t, writer.Body.String(), "subject_category", "only an agent-subject denial carries the member")
 	assert.Equal(t, "ERROR", agentExchangeRecord(t, &logs)["level"])
+}
+
+func TestAgentSubjectExchangeTokenRequestFailures(t *testing.T) {
+	const sentinel = "SENTINEL_ASSERTION_AND_PROVIDER_TEXT"
+	base := []string{"time", "level", "msg", "event", "token_exchange.outcome", "token_exchange.recovery_action",
+		"token_exchange.recovery_target", "token_exchange.exchange_kind", "token_exchange.failure_stage", "token_exchange.failure_detail",
+		"token_exchange.service.id", "token_exchange.subject_category", "token_exchange.agent.id", "token_exchange.grant.id",
+		"token_exchange.grant.version", "token_exchange.service_account.id", "service_id", "agent_id", "grant_id"}
+	session := []string{"token_exchange.session.operation", "token_exchange.session.detail", "token_exchange.session.kind", "token_exchange.session.dependency"}
+	metadata := func(detail oauth2session.ErrorDetail, dependency oauth2session.Dependency) oauth2session.ErrorMetadata {
+		return oauth2session.NewErrorMetadata(oauth2session.OperationServiceAccountToken, detail).WithDependency(dependency)
+	}
+	for _, tc := range []struct {
+		class      model.TokenRequestFailureClass
+		detail     tokenexchange.FailureDetail
+		cause      error
+		keys       []string
+		target     string
+		dependency any
+		oauthCode  any
+	}{
+		{model.TokenRequestProviderUnavailable, tokenexchange.DetailProviderUnavailable,
+			oauth2session.NewOperationError(metadata(oauth2session.DetailProviderUnavailable, oauth2session.DependencyProvider), errors.New(sentinel)),
+			session, "none", "provider", nil},
+		{model.TokenRequestProviderClientRejected, tokenexchange.DetailProviderClientRejected,
+			oauth2session.NewOperationError(metadata(oauth2session.DetailProviderClientRejected, oauth2session.DependencyProvider).WithProviderResponse(http.StatusUnauthorized, "invalid_client"), errors.New(sentinel)),
+			append([]string{"token_exchange.session.status_code", "token_exchange.session.oauth_code"}, session...), "service_account", "provider", "invalid_client"},
+		{model.TokenRequestProviderRejected, tokenexchange.DetailProviderRejected,
+			oauth2session.NewOperationError(metadata(oauth2session.DetailProviderRejected, oauth2session.DependencyProvider).WithProviderResponse(http.StatusBadRequest, sentinel), errors.New(sentinel)),
+			append([]string{"token_exchange.session.status_code", "token_exchange.session.oauth_code"}, session...), "service_account", "provider", "unknown"},
+		{model.TokenRequestProviderResponseInvalid, tokenexchange.DetailProviderResponseInvalid,
+			oauth2session.NewOperationError(metadata(oauth2session.DetailProviderResponseInvalid, oauth2session.DependencyProvider).WithProviderResponse(http.StatusOK, ""), errors.New(sentinel)),
+			append([]string{"token_exchange.session.status_code"}, session...), "none", "provider", nil},
+		{model.TokenRequestSigningFailed, tokenexchange.DetailProviderUnavailable,
+			oauth2session.NewOperationError(metadata(oauth2session.DetailProviderUnavailable, oauth2session.DependencySigning), errors.New(sentinel)),
+			session, "none", "signing", nil},
+		{model.TokenRequestCredentialUnreadable, tokenexchange.DetailAccountDecryptionFailed,
+			oauth2session.ErrServiceAccountDecryption, nil, "broker_configuration", nil, nil},
+		{model.TokenRequestConfiguration, tokenexchange.DetailSessionConfiguration,
+			oauth2session.NewOperationError(metadata(oauth2session.DetailConfiguration, oauth2session.DependencyNone), errors.New(sentinel)),
+			session, "service_account", "none", nil},
+	} {
+		t.Run(string(tc.class), func(t *testing.T) {
+			var logs bytes.Buffer
+			handler := &OAuth2TokenHandler{Logger: slog.New(telemetry.NewPrincipalPolicyHandler(slog.NewJSONHandler(&logs, nil)))}
+			stage := tokenexchange.StageRefresh
+			if tc.class == model.TokenRequestCredentialUnreadable {
+				stage = tokenexchange.StageSessionLookup
+			}
+			err := tokenexchange.NewServerErrorWithCause(sentinel, tc.cause).WithObservation(
+				tokenexchange.NewDiagnosticFor(id.SubjectCategoryAgent, stage, tc.detail), tokenexchange.ServiceRef{ID: id.NewServiceID()}, agentExchangeAuthorization())
+			ctx, span := otel.Tracer("tokenexchange-test").Start(context.Background(), "tokenexchange.exchange")
+			writer := httptest.NewRecorder()
+			handler.writeTokenExchangeFailure(ctx, span, writer, err, tokenexchange.NewDiagnostic(tokenexchange.StageExchangeRouting, tokenexchange.DetailInternalUnclassified))
+			span.End()
+
+			require.Equal(t, http.StatusInternalServerError, writer.Code)
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &body))
+			assert.ElementsMatch(t, []string{"error", "error_description"}, recordKeys(body), "no error_uri and no subject_category")
+			assert.Equal(t, "server_error", body["error"])
+			assert.NotContains(t, writer.Body.String(), sentinel)
+
+			record := agentExchangeRecord(t, &logs)
+			assert.ElementsMatch(t, append(append([]string{}, base...), tc.keys...), recordKeys(record))
+			assert.Equal(t, "token_exchange.token.exchange_failed", record["event"])
+			assert.Equal(t, "ERROR", record["level"])
+			assert.Equal(t, string(tc.detail), record["token_exchange.failure_detail"])
+			assert.Equal(t, string(stage), record["token_exchange.failure_stage"])
+			assert.Equal(t, tc.target, record["token_exchange.recovery_target"])
+			assert.Equal(t, tc.dependency, record["token_exchange.session.dependency"])
+			assert.Equal(t, tc.oauthCode, record["token_exchange.session.oauth_code"])
+			assert.NotContains(t, logs.String(), sentinel)
+		})
+	}
 }

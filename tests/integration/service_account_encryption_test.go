@@ -5,6 +5,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"log/slog"
 	"strconv"
@@ -117,4 +121,58 @@ func TestServiceAccountCreateWithFailingEncryptionStoresNothing(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Nil(t, accounts.account)
+}
+
+// SR-002: every credential document of a requesting format is stored encrypted, decodes under its
+// own service's context and does not decrypt under another one.
+func TestServiceAccountRequestingCredentialsAreBoundToTheirService(t *testing.T) {
+	ctx := context.Background()
+	encryption, _, err := awsencryption.NewAWSEncryption("ASNFZ4mrze/+3LqYdlQyEAEjRWeJq83v/ty6mHZUMhA=", "", 0, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+	pemText := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	keyFile, err := json.Marshal(map[string]string{"type": "service_account", "private_key_id": "k", "private_key": pemText, "client_id": "1",
+		"client_email": "reporting@acme.example", "token_uri": "https://oauth2.googleapis.com/token"})
+	require.NoError(t, err)
+	secret := func(value string) *model.Secret { return new(model.NewPlaintextSecret(value)) }
+	for _, tc := range []struct {
+		kind   model.ServiceAccountKind
+		input  model.ServiceAccountCredentialInput
+		secret string
+		stored func(*model.ServiceAccountCredentialDocument) model.Secret
+	}{
+		{model.ServiceAccountKindJWTBearer, model.ServiceAccountCredentialInput{Format: model.CredentialFormatPrivateKey, Issuer: new("i"), Subject: new("s"), Audience: new("a"),
+			TokenEndpoint: new("https://idp.example.com/token"), Algorithm: new("RS256"), KeyID: new("k"), PrivateKeyPEM: secret(pemText)}, pemText,
+			func(d *model.ServiceAccountCredentialDocument) model.Secret { return d.PrivateKey.PrivateKeyPEM }},
+		{model.ServiceAccountKindJWTBearer, model.ServiceAccountCredentialInput{Format: model.CredentialFormatGoogleServiceAccountJSON, ServiceAccountJSON: secret(string(keyFile))}, string(keyFile),
+			func(d *model.ServiceAccountCredentialDocument) model.Secret { return d.GoogleKeyFile.JSON }},
+		{model.ServiceAccountKindClientCredentials, model.ServiceAccountCredentialInput{Format: model.CredentialFormatClientSecret, ClientID: new("c"), ClientSecret: secret("synthetic-secret")}, "synthetic-secret",
+			func(d *model.ServiceAccountCredentialDocument) model.Secret { return d.ClientSecret.ClientSecret }},
+		{model.ServiceAccountKindClientCredentials, model.ServiceAccountCredentialInput{Format: model.CredentialFormatPrivateKeyJWT, ClientID: new("c"), KeyID: new("k"), PrivateKeyPEM: secret(pemText)}, pemText,
+			func(d *model.ServiceAccountCredentialDocument) model.Secret { return d.PrivateKeyJWT.PrivateKeyPEM }},
+	} {
+		t.Run(string(tc.input.Format), func(t *testing.T) {
+			providers, owner, other := serviceAccountEncryptionProviders(t)
+			accounts := &serviceAccountEncryptionRepo{}
+			service := thirdparty.NewServiceAccountService(accounts, encryption, providers, thirdparty.NoServiceAccountLinks{}, time.Now, slog.New(slog.DiscardHandler))
+			view, err := service.Create(ctx, "ops-admin@example.com", owner, thirdparty.ServiceAccountCreate{CanonicalID: "account", Kind: tc.kind, Scopes: []string{"read"}, Credential: &tc.input})
+			require.NoError(t, err)
+			ciphertext, err := view.Account.Credential.GetCiphertext()
+			require.NoError(t, err)
+			assert.NotContains(t, string(ciphertext), tc.secret)
+
+			plaintext, err := encryption.Decrypt(ctx, ciphertext, domainencryption.NewServiceBranchKeySubject(owner).EncryptionContext())
+			require.NoError(t, err)
+			document, err := model.DecodeServiceAccountCredential(plaintext)
+			require.NoError(t, err)
+			stored, err := tc.stored(document).GetPlaintext()
+			require.NoError(t, err)
+			assert.Equal(t, tc.secret, stored)
+			_, err = encryption.Decrypt(ctx, ciphertext, domainencryption.NewServiceBranchKeySubject(other).EncryptionContext())
+			require.Error(t, err)
+		})
+	}
 }

@@ -219,11 +219,20 @@ func (s *UserSession) validateServiceAccountSource() error {
 	return nil
 }
 
+// SessionReuseRule states how long a Service Account Session may serve requests. The zero value
+// is the strictest rule without a margin: a token without a stated expiry is never reused.
+type SessionReuseRule struct {
+	// Margin is the remaining lifetime a token must exceed.
+	Margin time.Duration
+	// WithoutExpiry permits reuse of a token that states no expiry.
+	WithoutExpiry bool
+}
+
 // Reusable reports whether a Service Account Session may serve a request that checked the given
 // account, account version and effective scopes: it came from that account at that version, was
-// obtained for the same scopes as a set, and its token has not expired at now. A human session
-// is never reusable this way.
-func (s *UserSession) Reusable(accountID id.ServiceAccountID, accountVersion int64, effectiveScopes []string, now time.Time) bool {
+// obtained for the same scopes as a set, and its token's lifetime at now satisfies the rule. A
+// human session is never reusable this way.
+func (s *UserSession) Reusable(accountID id.ServiceAccountID, accountVersion int64, effectiveScopes []string, rule SessionReuseRule, now time.Time) bool {
 	if s.PrincipalKind != id.PrincipalKindAgent || s.ServiceAccountID == nil || s.ServiceAccountVersion == nil {
 		return false
 	}
@@ -233,7 +242,10 @@ func (s *UserSession) Reusable(accountID id.ServiceAccountID, accountVersion int
 	if !sameScopeSet(s.RequestedScopes, effectiveScopes) {
 		return false
 	}
-	return s.AccessTokenExpiresAt == nil || now.Before(*s.AccessTokenExpiresAt)
+	if s.AccessTokenExpiresAt == nil {
+		return rule.WithoutExpiry
+	}
+	return now.Add(rule.Margin).Before(*s.AccessTokenExpiresAt)
 }
 
 func sameScopeSet(a, b []string) bool {
