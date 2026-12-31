@@ -15,7 +15,7 @@ This package defines ID types for each entity. The types prevent incompatible ID
 
 ### UUID-backed types
 
-`AgentID`, `ApprovalID`, `CapabilityGroupID`, `CapabilityID`, `DomainEventID`, `AuthorizationCodeID`, `CredentialID`, `GrantID`, `PermissionSetID`, `ServiceID`, `SessionID`, `SigningKeyID`, and `UserID` wrap `uuid.UUID`.
+`AgentID`, `ApprovalID`, `CapabilityGroupID`, `CapabilityID`, `DomainEventID`, `AuthorizationCodeID`, `CredentialID`, `GrantID`, `PermissionSetID`, `ServiceAccountID`, `ServiceID`, `SessionID`, `SigningKeyID`, and `UserID` wrap `uuid.UUID`.
 
 Read `internal/domain/id/uuid_ids_gen.go` for JSON, SQL, and text serialization methods.
 
@@ -45,7 +45,6 @@ owner namespace; stored ownership uses `PrincipalKind`.
 
 ## Code Generation
 
-Do not edit `internal/domain/id/uuid_ids_gen.go` by hand.
 The directive in `internal/domain/id/gen.go` runs the generator:
 
 ```bash
@@ -54,6 +53,7 @@ go generate ./internal/domain/id/
 
 `internal/domain/id/gen_ids.go` uses the build tag `ignore`.
 Its `uuidTypes` list and template define the UUID-backed types.
+`TestGeneratedIDsAreCurrent` fails when `internal/domain/id/uuid_ids_gen.go` is not the output of the generator.
 Read `internal/domain/id/id_test.go` for parse, zero-value, and serialization tests.
 
 ## Rules
@@ -75,7 +75,7 @@ If you introduce a domain entity with a UUID primary key:
    {"FooID", "foo"},
    ```
 
-2. Run `go generate ./internal/domain/id/`. Commit the regenerated `internal/domain/id/uuid_ids_gen.go` with the generator change.
+2. Run `go generate ./internal/domain/id/`.
 3. Add the new type to this file, as required by ADR 013.
 4. Add tests to `internal/domain/id/id_test.go` for the new type and its serialization behavior.
 5. Update the domain model and glossary in `ARCHITECTURE.md` for the new entity.

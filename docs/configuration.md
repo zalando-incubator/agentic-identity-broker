@@ -449,7 +449,7 @@ The Identity Broker runs two independent HTTP servers on separate ports:
 | `server.admin.port` | integer | `14000` | 1-65535 | No | `IDENTITY_BROKER_SERVER_ADMIN_PORT` | `--server.admin.port` | Port for admin server. Must differ from end-user port. |
 | `server.admin.bind` | string | `::` | IPv4/IPv6 address or hostname | No | `IDENTITY_BROKER_SERVER_ADMIN_BIND` | `--server.admin.bind` | Bind address for admin server. In production, restrict to private network (for example `10.0.1.0`) or use firewall rules. |
 | `server.admin.public_url` | URL | `http://localhost:14000` | HTTP or HTTPS URL with a hostname, no userinfo, and no empty explicit port | Yes | `IDENTITY_BROKER_SERVER_ADMIN_PUBLIC_URL` | N/A | Public admin URL. All admin `/api` requests must match its Host authority. Reverse proxies must preserve this Host. |
-| `server.shutdown.timeout` | duration | `30s` | 1s-5m | No | `IDENTITY_BROKER_SERVER_SHUTDOWN_TIMEOUT` | `--server.shutdown.timeout` | Maximum time to wait for in-flight requests to complete during graceful shutdown. Use longer timeouts (60s) in production. |
+| `server.shutdown.timeout` | duration | `30s` | 1s-5m | No | `IDENTITY_BROKER_SERVER_SHUTDOWN_TIMEOUT` | `--server.shutdown.timeout` | Maximum time to wait for in-flight requests to complete during graceful shutdown. Use longer timeouts (60s) in production. With the Helm chart's default `preStopSleepSeconds`, 60s needs `terminationGracePeriodSeconds: 80` or more. |
 
 **Server configuration notes:**
 
@@ -568,11 +568,18 @@ Examples are in `examples/config/`:
 
 The broker completes active requests during graceful shutdown:
 
-1. On `SIGTERM` or `SIGINT`, health status becomes `shutting_down`.
-2. New requests return HTTP 503 Service Unavailable.
-3. Active requests can complete until `server.shutdown.timeout`.
-4. After the timeout, the broker closes remaining connections.
-5. The process exits.
+1. On `SIGTERM` or `SIGINT`, both servers stop listening. New connections are refused.
+2. Active requests can complete until `server.shutdown.timeout`.
+3. The broker tries to finish background token refreshes and flush telemetry. This cleanup has its
+   own limit of `server.shutdown.timeout`. Refreshes still running at that limit are cancelled.
+4. The process exits, which drops any requests still active. The exit code is 1 if the requests did
+   not finish within the timeout.
+
+A proxy in front of the broker must stop routing to it before the signal arrives, or requests fail.
+On Kubernetes, the Helm chart delays the signal with `preStopSleepSeconds`. If you raise
+`server.shutdown.timeout`, also raise the chart's `terminationGracePeriodSeconds`. The chart rejects
+a value that does not cover both. Cleanup gets only the time that is left, so add more if requests
+often use the full timeout.
 
 **Example:**
 

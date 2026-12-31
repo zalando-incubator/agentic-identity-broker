@@ -16,7 +16,7 @@ encryption.
 
 ## Prerequisites
 
-- A Kubernetes cluster, version 1.25 or later.
+- A Kubernetes cluster, version 1.30 or later, or 1.25 or later with `preStopSleepSeconds: 0`.
 - `kubectl`, configured for that cluster.
 - Helm 3.x.
 - PostgreSQL version 12 or later accessible from the cluster (or the Zalando PostgreSQL Operator).

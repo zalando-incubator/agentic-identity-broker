@@ -1,3 +1,4 @@
+{{- include "agentic-identity-broker.gracefulTermination.validate" . -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -29,6 +30,7 @@ spec:
       serviceAccountName: {{ include "agentic-identity-broker.serviceAccountName" . }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       containers:
       - name: {{ .Chart.Name }}
         securityContext:
@@ -42,6 +44,12 @@ spec:
         - name: admin
           containerPort: {{ .Values.service.ports.admin }}
           protocol: TCP
+        {{- with .Values.preStopSleepSeconds }}
+        lifecycle:
+          preStop:
+            sleep:
+              seconds: {{ . }}
+        {{- end }}
         livenessProbe:
           httpGet:
             path: /health
