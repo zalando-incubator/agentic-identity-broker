@@ -3,3 +3,4 @@
  */
 
 export * from './consent';
+export * from './activity';

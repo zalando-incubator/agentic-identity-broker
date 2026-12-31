@@ -60,6 +60,7 @@ Its proxy injects `dev@example.com`, while the default fixture principal is `use
 | File | Type | Responsibilities |
 |---|---|---|
 | `tests/e2e/pages/page.go` | `Page` | Navigation, waits, screenshots |
+| `tests/e2e/pages/activity_page.go` | `ActivityPage` | Activity Timeline interactions and control of its requests |
 | `tests/e2e/pages/consent_page.go` | `ConsentPage` | Consent interactions |
 | `tests/e2e/pages/approval_page.go` | `ApprovalPage` | Tool-approval review interactions |
 | `tests/e2e/pages/sessions_page.go` | `SessionsPage` | Third-party session interactions |

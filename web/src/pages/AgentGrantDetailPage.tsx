@@ -33,6 +33,7 @@ import { GrantValidityControl } from '@components/consent/GrantValidityControl';
 import { PermissionSetsList } from '@components/consent/PermissionSetsList';
 import { evaluateRequestedServices } from '@components/consent/requestedServiceGate';
 import { useAgentGrants, useToggleGrant, useUpdateValidity } from '@hooks';
+import { removeFeatureParameters } from '@services/flags/featureParameter';
 import { loadConsentState, saveConsentSelections } from '@services/storage/session';
 import { validateGrantRequest, isSafeRedirectUrl } from '../utils/validation';
 import type { ThirdpartyService } from '../types/consent';
@@ -312,6 +313,7 @@ export function AgentGrantDetailPage() {
       currentUrl.searchParams.delete('consent_state_id');
       currentUrl.searchParams.delete('success');
       currentUrl.searchParams.delete('service_id');
+      currentUrl.search = removeFeatureParameters(currentUrl.search);
       const redirectURI = `${currentUrl.origin}${currentUrl.pathname}`;
 
       const hasSelections = selectionReported;

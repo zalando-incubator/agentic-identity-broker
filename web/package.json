@@ -20,6 +20,10 @@
   },
   "dependencies": {
     "@headlessui/react": "^2.2.9",
+    "@openfeature/core": "^1.12.0",
+    "@openfeature/localstorage-provider": "^0.1.2",
+    "@openfeature/react-sdk": "^1.4.1",
+    "@openfeature/web-sdk": "^1.10.0",
     "axios": "^1.22.0",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.0.0",

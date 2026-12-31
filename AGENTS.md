@@ -245,6 +245,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261217-082004 | `adrs/20261217-082004-cimd-document-client-name.md` | Hosted CIMD documents publish the deployment-wide `third_party_oauth2.client_name` as `client_name` when it is set; End-User API 2.5.0; partly supersedes `044-client-registration-independent-of-authentication` D-C |
 | 20261218-132438 | `adrs/20261218-132438-agent-subject-token-exchange.md` | Agent-subject branch in the shared grant resolution: agent grant, staleness, coverage, Account Link and ceiling checked on every request; denials without consent link; credential-free delegation check; Token Source and stored-JWT hand-out through an agent-kind Service Account Session (migration `064`); sweep pass; `subject_category`; gateway agent binding to the Grant Revision. End-User API 3.1.0, Admin API 4.3.0. Partly supersedes `045-agent-subject-impersonation` decision 6, `048-authzen-delegation-pip` §§ 1, 4–6 and `033-request-security-context-propagation` § 3 for agent subjects only. |
 | 20261223-081718 | `adrs/20261223-081718-cel-opa-policy-type.md` | Type `cel+opa` for the token-exchange caller policy and for impersonation rules: CEL first, then OPA, both must allow; each stage keeps its position and responses; CEL binding controls apply. For this type only, partly supersedes the one-engine rule of `20261121-061324-opa-impersonation-authorization` and `20261211-131810-opa-token-exchange-authorization`, `048-authzen-delegation-pip` §§ 1–2, and decision 10 of `20261218-132438-agent-subject-token-exchange`; each stage follows the text of its engine. |
+| 20261229-103603 | `adrs/20261229-103603-web-ui-preview-flags.md` | Preview Flags of the web UI: browser-local switch `feature.<name>=on\|off`, off by default, kept in `localStorage`, evaluated through OpenFeature one time for each page load, asked for with `usePreviewFlag` only; never an access control and unknown to the broker; temporary. Extends `006-frontend-stack`. |
 
 ## Domain Glossary
 
@@ -327,6 +328,10 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **Supported Activity Event** | Event identifier with its allowed entry attributes, owned by `internal/domain/activity`; narrows the Domain Event Definition and never widens it. First and only: `consent.grant.revoked`. |
 | **Activity Cursor** | Opaque position in a user's activity (event time and ID of the last entry of a page). Holds no identity and no authorization. |
 | **Owner-Matchable Principal Policy** | Principal policy declared deterministic and one-to-one (`ports.PrincipalPolicy.OwnerMatchable`). Activity is served only under such a policy; a policy change ships in two releases, and the first only sets the declaration to false. |
+| **Preview Flag** | Switch of the web UI for a feature that is not complete. Belongs to one browser, off by default, switched with the query parameter `feature.<name>=on` or `feature.<name>=off`. A presentation switch: not an access control, and the broker does not know it. |
+| **Activity Page Flag** | The Preview Flag with the name `activity`. Shows the Activity link and the Activity Timeline. |
+| **Activity Timeline** | The page at `/activity` that lists the signed-in user's Activity Entries, newest first. |
+| **Generic Timeline Entry** | Presentation of an Activity Entry that needs no knowledge of its event: a title from the event identifier, the event time, and the names from its Event References. Fallback for every event that has no wording of its own. |
 
 ## Development Workflow
 

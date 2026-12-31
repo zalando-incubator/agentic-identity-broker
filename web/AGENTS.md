@@ -17,6 +17,7 @@ The browser redirects `/` to `/delegations` with history replacement.
 | `adrs/005-spa-serving-pattern.md` | Same-origin SPA deployment decision |
 | `adrs/035-root-mounted-spa.md` | Current routes, filesystem serving, and superseded portions of ADR 005 |
 | `adrs/006-frontend-stack.md` | Stack decisions. Use `web/package.json` for current dependency versions |
+| `adrs/20261229-103603-web-ui-preview-flags.md` | Preview Flags of the web UI |
 | `adrs/016-authorization-session-anti-spoofing.md` | Trusted consent metadata and opaque authorization redirects |
 | `api/enduser/openapi.yaml` | HTTP request and response contracts |
 | `specs/024-approval-api-ui/spec.md`, `specs/024-approval-api-ui/plan.md`, `specs/024-approval-api-ui/tasks.md` | Approval UI requirements, design, and implementation tasks |
@@ -51,6 +52,8 @@ web/src/
     consent/           DelegationCard, ServiceCard, ScopeList, GrantValidityControl,
                        ServiceRequirementCard, GrantStatusBadge
     approvals/         Tool-approval review components
+    activity/          ActivityTimeline, TimelineEntry, and the presentation of a generic entry
+    flags/             PreviewFlagsProvider — one evaluation of each Preview Flag for each page load
     layout/            AppLayout, Header — page chrome
     sessions/          SessionCard, TerminationDialog — OAuth2 session management
     ui/                Reusable UI primitives (Button, Toast, ErrorBoundary, Skeleton,
@@ -88,6 +91,8 @@ web/src/
     useToggleGrant      Grant enable/disable toggle logic
     useUpdateValidity   Grant expiration date management
     useApproval         Tool-approval data and actions
+    useActivityTimeline Activity page state: visits, older pages, limit, and failures
+    usePreviewFlag      Value of one Preview Flag for the current page load
 
   pages/               Route components (lazy-loaded with React.lazy)
     ConsentOverviewPage     /delegations — agent delegation list
@@ -96,6 +101,7 @@ web/src/
     ThirdPartySessionDetailPage /sessions/:service — one service's session (Virtual Service Scope page)
     ApprovalPage            /approvals/:id — tool-approval review
     ToolAuthorizationsPage  /approvals — permanent approvals
+    ActivityPage            /activity — Activity Timeline, only while the Preview Flag `activity` is on
     ErrorPage               * — fallback
 
   services/
@@ -104,14 +110,20 @@ web/src/
       consent.ts       Consent data and grant requests
       sessions.ts      Session list, detail, termination, and refresh requests
       approvals.ts     Tool-approval review, scope preview, decisions, lists, and revocation
+      activity.ts      Activity pages of the signed-in user, never cached
       cache.ts         In-memory cache for GET responses
       index.ts         Barrel export
+    flags/
+      previewFlags.ts      Registry of the Preview Flag names
+      featureParameter.ts  Reads and removes `feature.<name>` query parameters
+      bootstrap.ts         startPreviewFlags(), called one time by main.tsx before the first render
 
   styles/
     index.css          Global styles + Tailwind directives
     fonts.css          Self-hosted Crimson Pro, Manrope, and JetBrains Mono declarations
 
   types/
+    activity.ts        Activity API types: page, entry, and reference
     consent.ts         Consent API types: user, agent, service, grant, scope, and permission set
     approval.ts         Tool-approval request and response types
 
@@ -195,8 +207,9 @@ Use semantic roles instead of copying hex values or raw palette scales into comp
 - `web/src/services/api/client.ts` exports `apiClient`, with base URL `/api` and a 30-second timeout.
 - The browser uses same-origin endpoints. Vite forwards backend namespaces in development. The Go backend serves production APIs.
 - The Vite proxy adds `X-Remote-User` in development. An upstream proxy handles production authentication.
-- `ConsentApiService`, `SessionsApiService`, and `approvalApi` provide typed `apiClient` methods.
-- Consent GETs use a five-minute cache. Session GETs use a two-minute cache. Approval GETs do not use `apiCache`.
+- `ConsentApiService`, `SessionsApiService`, `approvalApi`, and `activityApi` provide typed `apiClient` methods.
+- Consent GETs use a five-minute cache. Session GETs use a two-minute cache. Approval and activity GETs do not use `apiCache`.
+- `getUserInfo({ fresh: true })` reads `/me` from the broker, past `apiCache` and the HTTP cache.
 - Consent detail requests with `session_token` do not populate the cache.
 - The response interceptor normalizes errors to `ApiError`.
 
@@ -209,6 +222,7 @@ Preserve redirect URL validation and full-page navigation, as required by ADR 01
 | Method | Endpoint                               | Service method                                |
 | ------ | -------------------------------------- | --------------------------------------------- |
 | GET    | `/api/me`                              | `consentApi.getUserInfo()`                    |
+| GET    | `/api/me/activity`                     | `activityApi.list({ cursor })`                |
 | GET    | `/api/consent/agents`                  | `consentApi.getAgentDelegations()`            |
 | GET    | `/api/consent/agents/:id`              | `consentApi.getAgentDetail(id)`               |
 | GET    | `/api/consent/agents/:id/grants`       | `consentApi.getAgentGrants(id)`               |
@@ -226,6 +240,15 @@ Preserve redirect URL validation and full-page navigation, as required by ADR 01
 | POST   | `/api/approvals/:id/scope-preview`     | `approvalApi.previewApprovalScope(id, request)` |
 | POST   | `/api/approvals/:id/deny`              | `approvalApi.denyApproval(id, request)`       |
 | POST   | `/api/approvals/:id/revoke`            | `approvalApi.revokePermanentApproval(id)`     |
+
+## Preview Flags
+
+A Preview Flag hides a feature that is not complete. `adrs/20261229-103603-web-ui-preview-flags.md` governs it.
+
+- Ask for a flag with `usePreviewFlag(name)` only. Do not use a hook of the OpenFeature SDK, `localStorage`, or the query string.
+- A flag is never an access control. The broker does not know it.
+- Add a name to `web/src/services/flags/previewFlags.ts`. Remove the name, its uses, and its documentation when the feature is complete.
+- Remove `feature.` parameters with `removeFeatureParameters` before you store or send an address.
 
 ## Development Setup
 
@@ -250,7 +273,9 @@ Set `VITE_USE_POLLING=true` for Docker.
 cd web && npm run storybook     # Port 6006
 ```
 
-Storybook loads stories and MDX from `web/src/design-system/`. Keep application-specific components outside that catalog.
+Storybook loads stories and MDX from `web/src/design-system/`, and the stories of `web/src/components/activity/`.
+Keep application-specific components outside the design-system catalog.
+`ActivityTimeline.stories.test.tsx` runs the activity stories with the accessibility check in Vitest.
 `web/.storybook/main.ts` and `web/.storybook/preview.ts` control the catalog and accessibility configuration.
 
 ## Testing Conventions
@@ -269,7 +294,7 @@ Storybook loads stories and MDX from `web/src/design-system/`. Keep application-
 
 The frontend uses only HTTP endpoints in `api/enduser/openapi.yaml`.
 It has no Go imports or shared backend types.
-Keep `web/src/types/consent.ts`, `web/src/types/approval.ts`, and session types in `web/src/services/api/sessions.ts` aligned with the contract.
+Keep `web/src/types/consent.ts`, `web/src/types/approval.ts`, `web/src/types/activity.ts`, and session types in `web/src/services/api/sessions.ts` aligned with the contract.
 
 ## Code Splitting
 

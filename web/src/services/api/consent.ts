@@ -35,11 +35,24 @@ export class ConsentApiService {
    * Get current authenticated user information.
    * Results are cached for 5 minutes.
    *
+   * @param options - Optional: `fresh` reads from the broker, past the response cache and the
+   *   HTTP cache of the browser; `signal` aborts the read
    * @returns User information
    * @throws {ApiError} if request fails
    */
-  async getUserInfo(): Promise<UserInfo> {
+  async getUserInfo(options?: {
+    fresh?: boolean;
+    signal?: AbortSignal;
+  }): Promise<UserInfo> {
     const cacheKey = '/me';
+
+    if (options?.fresh) {
+      const response = await apiClient.get<GetUserInfoResponse>('/me', {
+        headers: { 'Cache-Control': 'no-cache' },
+        signal: options.signal,
+      });
+      return response.data.data;
+    }
 
     // Check cache first
     const cached = apiCache.get<UserInfo>(cacheKey);
@@ -48,7 +61,9 @@ export class ConsentApiService {
     }
 
     // Fetch from API
-    const response = await apiClient.get<GetUserInfoResponse>('/me');
+    const response = await apiClient.get<GetUserInfoResponse>('/me', {
+      signal: options?.signal,
+    });
     const data = response.data.data;
 
     // Cache the result (5 minutes TTL)
