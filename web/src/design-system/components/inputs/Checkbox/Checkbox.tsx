@@ -6,7 +6,6 @@
  *
  * Features:
  * - 3 sizes: sm, md, lg
- * - Indeterminate state support
  * - Disabled state
  * - Error/success states
  * - Label with description
