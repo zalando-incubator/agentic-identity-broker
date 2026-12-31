@@ -120,7 +120,7 @@ For storage changes, read `adrs/004-storage-layer-architecture.md`, `adrs/202612
 Use `docs/STORAGE_EXTENSION_GUIDE.md` to find existing patterns.
 List the result columns in SQL that the code builds at run time. Lint finds a wildcard projection only in constant SQL.
 Additive schema changes must not break record scans.
-Put schema changes in `migrations/` with go-migrate names.
+Put schema changes in `migrations/`.
 Use `docs/STORAGE_TROUBLESHOOTING.md` for operational faults.
 
 Domain-event append, retention, and reference reads live in `internal/adapters/storage/postgres/domain_event.go`.
