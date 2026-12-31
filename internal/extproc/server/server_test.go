@@ -2290,7 +2290,6 @@ func TestApprovalInvocationIDIsSemantic(t *testing.T) {
 	}{
 		{name: "numeric id", idKey: "id", id: json.RawMessage(`42`), invocationID: "42"},
 		{name: "case-insensitive numeric id", idKey: "ID", id: json.RawMessage(`42`), invocationID: "42"},
-		{name: "case-insensitive tool params", idKey: "ID", id: json.RawMessage(`42`), params: `{"Name":"deploy","Arguments":{"environment":"production"}}`, invocationID: "42"},
 		{name: "string id", idKey: "id", id: json.RawMessage(`"call-42"`), invocationID: "call-42"},
 		{name: "large numeric id", idKey: "id", id: json.RawMessage(`9007199254740993`), invocationID: "9007199254740993"},
 		{name: "exponent id", idKey: "id", id: json.RawMessage(`1e+3`), invocationID: "1e+3"},

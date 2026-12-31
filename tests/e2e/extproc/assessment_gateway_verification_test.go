@@ -23,6 +23,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -865,6 +866,76 @@ var _ = Describe("Assessment gateway verification", Ordered, ContinueOnFailure, 
 			Expect(called.status).To(Equal(http.StatusOK))
 			Expect(called.duration).To(BeNumerically(">=", 6*time.Second))
 			Expect(string(called.body)).To(ContainSubstring("slow probe"))
+		})
+	}
+})
+
+// verifyWithResponseBodyMode sets the body mode of a route and lets ExtProc change it.
+func verifyWithResponseBodyMode(listenerYAML, mode string) string {
+	const failureMode = "          failureMode: failClosed\n"
+	Expect(strings.Count(listenerYAML, failureMode)).To(Equal(1))
+	return strings.Replace(listenerYAML, failureMode, failureMode+
+		"          processingOptions:\n            responseBodyMode: "+mode+"\n            allowModeOverride: true\n", 1)
+}
+
+var _ = Describe("Assessment gateway verification of response body modes", Ordered, ContinueOnFailure, Label("docker", "verification"), func() {
+	modes := []struct{ name, port string }{{"none", "4010"}, {"buffered", "4011"}, {"bufferedPartial", "4012"}, {"fullDuplexStreamed", "4013"}}
+	environments := map[string]*assessmentEnvironment{}
+	var (
+		gateway testcontainers.Container
+		token   string
+	)
+
+	BeforeAll(func() {
+		jwtFixture, err := fixtures.NewRS256JWTFixture(opaAgentgwJWTIssuer, opaAgentgwJWTAudience)
+		Expect(err).NotTo(HaveOccurred())
+		token, err = jwtFixture.MintToken("verify-subject", time.Now().Add(30*time.Minute))
+		Expect(err).NotTo(HaveOccurred())
+		mcpPort, _, mcpServer := verifyStartMCPServer(func(s *mcpserver.MCPServer) {
+			s.AddTool(verifyShareFileTool(), verifyTextResult("shared"))
+		})
+		DeferCleanup(mcpServer.Close)
+
+		configYAML := "binds:\n"
+		var listenerPorts []string
+		var extprocPorts []int
+		for _, mode := range modes {
+			e := startAssessmentEnvironment(extprocconfig.AssessmentModeAutoApprove, nil)
+			DeferCleanup(e.stop)
+			e.answer(fixtures.InternalShareAnswers())
+			environments[mode.name] = e
+			_, port, err := net.SplitHostPort(e.env.GRPCAddress())
+			Expect(err).NotTo(HaveOccurred())
+			extprocPort, err := strconv.Atoi(port)
+			Expect(err).NotTo(HaveOccurred())
+			extprocPorts = append(extprocPorts, extprocPort)
+			listenerPorts = append(listenerPorts, mode.port)
+			configYAML += verifyWithResponseBodyMode(verifyListenerYAML(mode.port, fixtures.AssessmentServer, verifyTargetYAML("drive", mcpPort), extprocPort, jwtFixture), mode.name)
+		}
+		setupCtx, setupCancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer setupCancel()
+		gateway = verifyStartGateway(setupCtx, listenerPorts, mcpPort, extprocPorts, configYAML, jwtFixture.JWKSJSON())
+		DeferCleanup(func() {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			_ = gateway.Terminate(cleanupCtx)
+		})
+	})
+
+	for _, mode := range modes {
+		It("learns the tool definitions if the route sets responseBodyMode "+mode.name, NodeTimeout(2*time.Minute), func(ctx SpecContext) {
+			mapped, err := gateway.MappedPort(ctx, mode.port)
+			Expect(err).NotTo(HaveOccurred())
+			client := verifyConnect(ctx, mapped.Port(), token, verifyModernProtocol)
+			listed := client.call(ctx, "verify-mode-list", "tools/list", nil, nil)
+			Expect(listed.status).To(Equal(http.StatusOK), "tools/list must succeed: %s", listed.body)
+			Expect(verifyToolNames(verifyJSONRPCResult(listed.headers.Get("Content-Type"), listed.body, "verify-mode-list"))).To(Equal([]string{"drive.share_file"}))
+
+			called := client.call(ctx, "verify-mode-call", "tools/call", map[string]any{"name": "drive.share_file", "arguments": fixtures.ShareArguments("reader", "example.com")}, nil)
+			Expect(called.status).To(Equal(http.StatusOK), "tools/call must succeed: %s", called.body)
+			Expect(environments[mode.name].lastDecision()).To(And(HaveKeyWithValue("assessment_status", "complete"), HaveKeyWithValue("action", "allow")))
+			Expect(string(called.body)).To(ContainSubstring("shared"))
+			Expect(environments[mode.name].creates()).To(BeEmpty())
 		})
 	}
 })

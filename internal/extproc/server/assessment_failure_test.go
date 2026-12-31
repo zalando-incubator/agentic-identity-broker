@@ -219,6 +219,10 @@ func TestAssessment_AnInvalidToolCallIsDenied(t *testing.T) {
 		"invalid UTF-8 in an argument":   "{\"name\":\"always\",\"arguments\":{\"to\":[\"a\xff\"]}}",
 		"surrogate in the tool name":     `{"name":"always\ud800","arguments":{}}`,
 		"invalid UTF-8 in the tool name": "{\"name\":\"always\xff\",\"arguments\":{}}",
+		"other case of arguments":        `{"name":"always","Arguments":{"to":"a"}}`,
+		"both cases of arguments":        `{"name":"always","arguments":{"to":"a"},"ARGUMENTS":{"to":"b"}}`,
+		"other case of name":             `{"Name":"always","arguments":{"to":"a"}}`,
+		"case folding of arguments":      `{"name":"always","argumentſ":{"to":"a"}}`,
 	}
 	for _, mode := range []extprocconfig.AssessmentMode{modeDisabled, modeShadow, modeGuidance, modeAutoApprove} {
 		for name, params := range calls {

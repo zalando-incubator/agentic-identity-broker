@@ -267,6 +267,8 @@ the OPA gate denies the request.
 The gate also denies an MCP message with `403`, before it evaluates the policy, in these cases:
 
 - An object in the tool arguments has the same member name more than one time.
+- The name of the `name` or `arguments` member of a `tools/call` request has a different case, for
+  example `Arguments`.
 - The tool name or the arguments contain invalid UTF-8 or an unpaired Unicode surrogate.
 - The `arguments` member of a `tools/call` request is not a JSON object. An absent or `null`
   member is valid.

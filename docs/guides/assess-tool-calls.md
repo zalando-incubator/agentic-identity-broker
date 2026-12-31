@@ -34,6 +34,9 @@ approval rule, and you are responsible for its false approvals.
 - A decision endpoint that accepts the OpenAI Decisions format at `POST /v1/decisions`. An
   agentgateway `llm` route can supply it. Use agentgateway v1.7.0 or later, and do not apply the
   ExtProc policy to that route.
+- A gateway route that lets ExtProc read the `tools/list` response. In agentgateway, this is the
+  default. If the ExtProc policy of the route sets `processingOptions.responseBodyMode` to a value
+  other than `fullDuplexStreamed`, also set `processingOptions.allowModeOverride: true`.
 - Agents that list the tools of a server before they call them. ExtProc learns each tool
   definition from the `tools/list` response that goes through it.
 
@@ -396,7 +399,8 @@ in `error_kind`:
 | `assessment.model_request.failed` | `timeout`, `endpoint`, `credential`, or `concurrency_limited` |
 | `extproc.approval.read_failed` | `rate_limited`, `timeout`, `outdated_state`, or `unavailable` |
 
-If many assessments have the status `definition_missing`, make sure that your agents list the
+If many assessments have the status `definition_missing`, make sure that the gateway route lets
+ExtProc read the listings (see [What you need](#what-you-need)). Also make sure that your agents list the
 tools again through the same ExtProc instance. ExtProc keeps definitions in memory only. An agent
 must list the tools again in these cases:
 

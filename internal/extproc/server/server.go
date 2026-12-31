@@ -458,6 +458,13 @@ func (s *Server) Process(stream extprocv3.ExternalProcessor_ProcessServer) error
 				}
 			}
 			resp = passThroughResponseHeaders()
+			if listing != nil {
+				// The route can turn off the response body, and then no tool definition arrives.
+				resp.ModeOverride = &extprocfilterv3.ProcessingMode{
+					ResponseBodyMode:    extprocfilterv3.ProcessingMode_FULL_DUPLEX_STREAMED,
+					ResponseTrailerMode: extprocfilterv3.ProcessingMode_SEND,
+				}
+			}
 
 		case *extprocv3.ProcessingRequest_ResponseBody:
 			if listing != nil {
@@ -913,11 +920,11 @@ func decodeMCPObject(decoder *json.Decoder, params bool) (map[string]any, error)
 		}
 		key := token.(string) //nolint:forcetypeassert // the decoder is at a member name of an object, and a name is a string
 		if params {
-			switch {
-			case strings.EqualFold(key, "name"):
-				key = "name"
-			case strings.EqualFold(key, "arguments"):
-				key = "arguments"
+			// An MCP server can ignore a member name with a different case, and run the tool without it.
+			for _, field := range [...]string{"name", "arguments"} {
+				if key != field && strings.EqualFold(key, field) {
+					return nil, errors.New("MCP params member has a different case")
+				}
 			}
 		} else {
 			for _, field := range [...]string{"jsonrpc", "id", "method", "params"} {

@@ -279,6 +279,12 @@ The tests and the code of the conditions are T093 and T096 in Phase 2.5.
 - [X] T146 Correct the text of `params_pattern` in `api/enduser/openapi.yaml`, the contracts, the ADRs, the guide, the assurance case, `ARCHITECTURE.md`, and `internal/extproc/AGENTS.md` (FR-041 to FR-044, FR-063).
 - [X] T147 Add the journey of FR-063 with the real broker to `tests/e2e/extproc_approval_journey_test.go`. Run US3.3 in the `auto_approve` mode with the call of US3.1.
 
+### Review of 2026-12-31
+
+- [X] T148 Write failing tests, then ask the gateway for the response body of an observed listing, and verify each `responseBodyMode` of agentgateway in `tests/e2e/extproc/assessment_gateway_verification_test.go` (D-02).
+- [X] T149 Write failing tests, then deny a tool call whose `name` or `arguments` member has a different case (FR-016).
+- [X] T150 Correct the text about a server whose data must not go to the decision endpoint in `spec.md`.
+
 ### Implementation phase verification
 
 - [X] T106 Run the signal test of T056b and the telemetry tests of T056a on the complete feature. Make sure that no log record, span, or metric attribute contains an argument value, a definition text, a question text, or the credential of the fixtures (FR-061, SR-007).

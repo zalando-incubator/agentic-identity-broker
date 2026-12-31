@@ -121,6 +121,11 @@ For a JSON body, it parses and stores the result at the end of the stream. The k
 definition partition of the listing, the target server name,
 and the tool name as the client sees it.
 
+A gateway route can turn off or buffer the response body. The reply to the response headers of an
+observed listing thus asks for the mode `FULL_DUPLEX_STREAMED` with a mode override. agentgateway
+v1.7.0 applies the override only if the route sets `allowModeOverride: true`. It needs no override if
+the route does not set `responseBodyMode`.
+
 The definition partition is a canonical local key of the authorization that produced the listing.
 It has one of two forms:
 

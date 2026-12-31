@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	extprocfilterv3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_proc/v3"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/domain/approval/toolpattern"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/approval"
@@ -49,6 +51,34 @@ func TestAssessment_ListingChunksPassUnchanged(t *testing.T) {
 	assert.True(t, h.call("share", `{"to":"a"}`).waits())
 	require.Len(t, h.modelRequests(), 1)
 	assert.Contains(t, h.modelRequests()[0], "Listed")
+}
+
+func TestAssessment_AsksForTheListingBody(t *testing.T) {
+	headersEnd := responseHeadersMessage(eventStreamHeaders)
+	headersEnd.GetResponseHeaders().EndOfStream = true
+	fullBody := &extprocfilterv3.ProcessingMode{
+		ResponseBodyMode:    extprocfilterv3.ProcessingMode_FULL_DUPLEX_STREAMED,
+		ResponseTrailerMode: extprocfilterv3.ProcessingMode_SEND,
+	}
+	for name, tt := range map[string]struct {
+		mode     extprocconfig.AssessmentMode
+		request  string
+		response *extprocv3.ProcessingRequest
+		want     *extprocfilterv3.ProcessingMode
+	}{
+		"listing":             {modeGuidance, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, responseHeadersMessage(eventStreamHeaders), fullBody},
+		"no body":             {modeGuidance, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, headersEnd, nil},
+		"tool call":           {modeGuidance, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"plain"}}`, responseHeadersMessage(eventStreamHeaders), nil},
+		"assessment disabled": {modeDisabled, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, responseHeadersMessage(eventStreamHeaders), nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newAssessmentHarness(t, tt.mode, nil)
+			responses := h.process(context.Background(), h.headersMessage("drive"), requestBodyMessage(tt.request), tt.response)
+			require.Len(t, responses, 3)
+			require.NotNil(t, responses[2].GetResponseHeaders())
+			assert.True(t, proto.Equal(tt.want, responses[2].GetModeOverride()), "got %v", responses[2].GetModeOverride())
+		})
+	}
 }
 
 func TestAssessment_ListingLifecycle(t *testing.T) {
