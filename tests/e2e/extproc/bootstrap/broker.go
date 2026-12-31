@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 )
@@ -34,16 +35,17 @@ type ApprovalBrokerPair struct {
 
 // ApprovalBrokerRecord mirrors the approval fields ExtProc uses from an approval-sync snapshot.
 type ApprovalBrokerRecord struct {
-	ID             string            `json:"id"`
-	ToolName       string            `json:"tool_name"`
-	ArgumentsHash  string            `json:"arguments_hash"`
-	ToolPattern    string            `json:"tool_pattern"`
-	ParamsPattern  map[string]string `json:"params_pattern"`
-	Status         string            `json:"status"`
-	Persistence    *string           `json:"persistence,omitempty"`
-	Consumed       bool              `json:"consumed"`
-	AgentSessionID *string           `json:"agent_session_id,omitempty"`
-	ApprovedAt     *time.Time        `json:"approved_at,omitempty"`
+	ID                    string            `json:"id"`
+	ToolName              string            `json:"tool_name"`
+	ArgumentsHash         string            `json:"arguments_hash"`
+	ToolPattern           string            `json:"tool_pattern"`
+	ParamsPattern         map[string]string `json:"params_pattern"`
+	ReviewedArgumentNames []string          `json:"reviewed_argument_names"`
+	Status                string            `json:"status"`
+	Persistence           *string           `json:"persistence,omitempty"`
+	Consumed              bool              `json:"consumed"`
+	AgentSessionID        *string           `json:"agent_session_id,omitempty"`
+	ApprovedAt            *time.Time        `json:"approved_at,omitempty"`
 }
 
 // ApprovalBrokerSyncResponse controls one pending long-poll response. Abort closes
@@ -430,6 +432,7 @@ func cloneApprovalBrokerPairs(pairs []ApprovalBrokerPair) []ApprovalBrokerPair {
 		for approvalIndex, approval := range pair.Approvals {
 			cloned[pairIndex].Approvals[approvalIndex] = approval
 			cloned[pairIndex].Approvals[approvalIndex].ParamsPattern = cloneStringMap(approval.ParamsPattern)
+			cloned[pairIndex].Approvals[approvalIndex].ReviewedArgumentNames = slices.Clone(approval.ReviewedArgumentNames)
 			if approval.Persistence != nil {
 				persistence := *approval.Persistence
 				cloned[pairIndex].Approvals[approvalIndex].Persistence = &persistence

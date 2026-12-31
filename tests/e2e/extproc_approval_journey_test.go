@@ -136,6 +136,36 @@ var _ = Describe("ExtProc Approval Journey", func() {
 		Expect(approvalJourneyElicitationURL(third)).NotTo(BeEmpty())
 	})
 
+	// FR-063 from specs/20261123-194542-decision-model-tool-approvals/spec.md
+	It("applies a permanent approval only to the arguments that the user reviewed", func() {
+		_, first := approvalJourneyToolCall(grpcClient, subjectToken)
+		_ = approvalJourneyElicitationURL(first)
+		sync := approvalJourneySync(broker, machineAuth.ClientAssertion)
+		Expect(sync.Data.Pairs).To(HaveLen(1))
+		Expect(sync.Data.Pairs[0].Approvals).To(HaveLen(1))
+		approval := sync.Data.Pairs[0].Approvals[0]
+		Expect(approval.ReviewedArgumentNames).To(ConsistOf("repo", "title"))
+
+		response, err := postJSON(broker, fmt.Sprintf("/api/approvals/%s/approve", approval.ID), principal,
+			map[string]any{"persistence": "permanent", "params_pattern": map[string]string{}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(response.StatusCode).To(Equal(http.StatusOK))
+		_ = decodeJSON[helpers.ApproveResponse](response)
+
+		By("sending other values of the reviewed arguments")
+		Eventually(func() *extprocv3.ProcessingResponse {
+			_, bodyResponse := approvalJourneyToolCallWith(grpcClient, subjectToken, map[string]any{"repo": "acme/other", "title": "Other"})
+			return bodyResponse
+		}, 2*time.Second, 50*time.Millisecond).Should(extprochelpers.BeForwardedRequestBody())
+
+		By("sending an argument that the user did not review")
+		_, unreviewed := approvalJourneyToolCallWith(grpcClient, subjectToken, map[string]any{"repo": "acme/app", "title": "Approval journey", "assignee": "mallory"})
+		Expect(approvalJourneyElicitationURL(unreviewed)).NotTo(BeEmpty())
+		sync = approvalJourneySync(broker, machineAuth.ClientAssertion)
+		Expect(sync.Data.Pairs).To(HaveLen(1))
+		Expect(sync.Data.Pairs[0].Approvals).To(HaveLen(2))
+	})
+
 	// US4-S4 and FR-019 from specs/026-extproc-approval-sync/spec.md
 	It("stops forwarding after a permanent approval is revoked", func() {
 		_, first := approvalJourneyToolCall(grpcClient, subjectToken)
@@ -168,6 +198,10 @@ var _ = Describe("ExtProc Approval Journey", func() {
 })
 
 func approvalJourneyToolCall(client extprocv3.ExternalProcessorClient, subjectToken string) (*extprocv3.ProcessingResponse, *extprocv3.ProcessingResponse) {
+	return approvalJourneyToolCallWith(client, subjectToken, map[string]any{"repo": "acme/app", "title": "Approval journey"})
+}
+
+func approvalJourneyToolCallWith(client extprocv3.ExternalProcessorClient, subjectToken string, arguments map[string]any) (*extprocv3.ProcessingResponse, *extprocv3.ProcessingResponse) {
 	headers := extprochelpers.NewRequestHeaders().
 		WithHeader(":method", http.MethodPost).
 		WithPath("https://api.github.com").
@@ -176,7 +210,8 @@ func approvalJourneyToolCall(client extprocv3.ExternalProcessorClient, subjectTo
 		WithHeader("Mcp-Session-Id", approvalJourneySessionID).
 		WithAgentgatewayProtocol("mcp").
 		BuildWithMetadata()
-	body := []byte(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"create_issue","arguments":{"repo":"acme/app","title":"Approval journey"}}}`)
+	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "create_issue", "arguments": arguments}})
+	Expect(err).NotTo(HaveOccurred())
 	return extprochelpers.SendHeadersAndBody(context.Background(), client, headers, body)
 }
 

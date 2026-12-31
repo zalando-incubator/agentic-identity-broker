@@ -5,6 +5,23 @@
 # Reference: specs/043-extproc-metadata-input/contracts/extproc-metadata-input.md
 
 # yaml-language-server: $schema=https://agentgateway.dev/schema/config
+
+# The decision endpoint of the tool call assessment: http://agentgateway:4001/v1/decisions.
+# Replace the provider values with a decision model that you operate. The ExtProc policy is on
+# the /mcp route below only, so it does not apply to this port.
+llm:
+  port: 4001
+  models:
+  - name: tool-assessment
+    provider:
+      custom:
+        formats:
+        - type: decisions
+    params:
+      apiKey: "replace-with-provider-key"
+      model: "replace-with-provider-model"
+      baseUrl: "http://host.docker.internal:8089/v1"
+
 binds:
 - port: 4000
   listeners:

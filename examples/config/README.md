@@ -146,6 +146,24 @@ Use it as a full ExtProc configuration file:
 EXTPROC_CONFIG_PATH=./examples/config/extproc-tool-approvals.yaml ./extproc-token-exchange
 ```
 
+### `extproc-tool-assessment.yaml`
+
+This file configures the assessment of tool calls with a decision model for the standalone ExtProc service. It contains each assessment key with its default, the organization values, and the default questions. It requires `authorization.enabled` and `tool_approvals.enabled`. See the guide [Assess tool calls](../../docs/guides/assess-tool-calls.md).
+
+```bash
+EXTPROC_CONFIG_PATH=./examples/config/extproc-tool-assessment.yaml ./extproc-token-exchange
+```
+
+These files belong to it:
+
+- [`assessment-policy.rego`](assessment-policy.rego) is a policy that uses the answers. Set `authorization.policy.path` to your copy of it.
+- [`assessment-policy_test.rego`](assessment-policy_test.rego) contains the unit tests of that policy.
+- [`assessment-capabilities.json`](assessment-capabilities.json) declares the policy function `aib.assessment()` for the OPA and Regal tools. It is for the OPA release in `go.mod`.
+
+```bash
+opa test --capabilities assessment-capabilities.json assessment-policy.rego assessment-policy_test.rego
+```
+
 ### `extproc-grant-context.yaml`
 
 This file enables broker grant context for the standalone ExtProc service (ADR 048). ExtProc discovers the broker's AuthZEN Policy Decision Point at startup and supplies a fresh delegation permit to OPA before every policy decision. It requires `authorization.enabled` and shows the four `grant_context` keys with their defaults (`enabled: false`, `policy_decision_point` from the origin of `oauth2.token_endpoint`, `request_timeout: 5s`, `max_staleness: 60s`).

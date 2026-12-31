@@ -948,7 +948,8 @@ rejection, human consent, scope checks, and minting still apply, in the same ord
 Other members such as `reasons` are ignored and never returned or logged. **Every policy needs
 a `default` decision.** A decision that is undefined for a request is a terminal `500`, not a
 deny, and it also stops later rules. ExtProc treats the same documents differently (undefined
-is a deny there, and `approval_required` starts an approval), so a bundle shared with ExtProc
+is a deny there, and `approval_required` starts an approval unless the policy, in the
+[`auto_approve` mode](/docs/guides/assess-tool-calls), allows the assessed call), so a bundle shared with ExtProc
 puts impersonation decisions in a package of their own.
 
 **CEL and OPA in one rule.** A `cel+opa` rule evaluates its CEL predicate first and its OPA decision

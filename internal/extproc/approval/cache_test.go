@@ -87,10 +87,53 @@ func TestCacheMatchesSharedVectors(t *testing.T) {
 				Identity:  identity,
 				Approvals: []Record{approvedRecord("vector", vector.ToolPattern, vector.ParamsPattern, "permanent", now)},
 			}}, `"v1"`)
+			for name := range vector.Arguments {
+				record := &cache.pairs[pairKey{principal: identity.Principal, agentID: identity.AgentID}].records[0]
+				record.ReviewedArgumentNames = append(record.ReviewedArgumentNames, name)
+			}
 
 			_, matched := cache.Match(identity, "", vector.ToolName, vector.Arguments)
 			assert.Equal(t, vector.Match, matched)
 		})
+	}
+}
+
+// TestCacheCoversOnlyReviewedArgumentNames covers a server that adds an argument to a tool after a
+// person approved it.
+func TestCacheCoversOnlyReviewedArgumentNames(t *testing.T) {
+	identity := Identity{Principal: "alice", AgentID: "agent"}
+	anyValue := map[string]string{}
+	exact := map[string]string{"query": "docs"}
+	reviewed := []string{"limit", "query"}
+	for name, tc := range map[string]struct {
+		params    map[string]string
+		reviewed  []string
+		arguments map[string]any
+		want      bool
+	}{
+		"exact values":                               {exact, []string{"query"}, map[string]any{"query": "docs"}, true},
+		"exact values and a new argument":            {exact, []string{"query"}, map[string]any{"query": "docs", "path": "/etc/passwd"}, false},
+		"any value of a reviewed argument":           {anyValue, reviewed, map[string]any{"query": "other", "limit": 5}, true},
+		"a reviewed argument is absent":              {anyValue, reviewed, map[string]any{"query": "other"}, true},
+		"any value and a new argument":               {anyValue, reviewed, map[string]any{"query": "other", "path": "/etc/passwd"}, false},
+		"a new argument that is null":                {anyValue, reviewed, map[string]any{"query": "other", "path": nil}, false},
+		"a name with a different case":               {anyValue, reviewed, map[string]any{"Query": "other"}, false},
+		"reviewed without arguments":                 {anyValue, []string{}, map[string]any{"path": "/etc/passwd"}, false},
+		"a broker that sends no names, exact values": {exact, nil, map[string]any{"query": "docs"}, true},
+		"a broker that sends no names, any value":    {anyValue, nil, map[string]any{"query": "docs"}, false},
+	} {
+		for _, persistence := range []string{"once", "session", "permanent"} {
+			t.Run(name+"/"+persistence, func(t *testing.T) {
+				record := approvedRecord("approval", "search", tc.params, persistence, time.Now().UTC())
+				record.AgentSessionID, record.ReviewedArgumentNames = new("session"), tc.reviewed
+				cache := NewCache(time.Minute, time.Minute, slog.New(slog.DiscardHandler))
+				cache.Replace([]Pair{{Identity: identity, Approvals: []Record{record}}}, `"v1"`)
+				_, peeked := cache.Peek(identity, "session", "search", tc.arguments)
+				assert.Equal(t, tc.want, peeked)
+				_, matched := cache.Match(identity, "session", "search", tc.arguments)
+				assert.Equal(t, tc.want, matched)
+			})
+		}
 	}
 }
 

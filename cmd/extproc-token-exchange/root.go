@@ -23,6 +23,7 @@ import (
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/adapters/telemetry"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/approval"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/assessment"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/authorization"
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/grantcontext"
@@ -188,7 +189,7 @@ func run(cmd *cobra.Command, _ []string) error {
 
 	// 7. Build approval dependencies before constructing the ExtProc server.
 	var (
-		approvalGate extprocserver.ApprovalGate
+		approvalGate *approval.Gate
 		approvalSync approvalSyncer
 	)
 	if cfg.ToolApprovals.Enabled {
@@ -205,11 +206,17 @@ func run(cmd *cobra.Command, _ []string) error {
 		approvalSync = approval.NewSyncer(cache, client, time.Duration(cfg.ToolApprovals.LongPollTimeoutSeconds)*time.Second, logger)
 	}
 
+	// 7a. Build the assessor in each mode, because it reports the configured question set.
+	assessor, err := assessment.NewAssessor(sigCtx, cfg, logger)
+	if err != nil {
+		return fmt.Errorf("failed to initialize tool call assessment: %w", err)
+	}
+
 	// 8. Create ExtProc server.
 	var svc *extprocserver.Server
 	switch {
 	case cfg.ToolApprovals.Enabled:
-		svc = extprocserver.NewServerWithApprovalGate(cfg, exchanger, authorizer, approvalGate, logger)
+		svc = extprocserver.NewServerWithApprovalGate(cfg, exchanger, authorizer, approvalGate, logger).WithAssessment(assessor, approvalGate)
 	case authorizer != nil:
 		svc = extprocserver.NewServerWithAuthorizer(cfg, exchanger, authorizer, logger)
 	default:
@@ -283,14 +290,18 @@ const (
 	grpcRecvMsgOverhead = 64 << 10
 )
 
-// grpcServerOptions builds the ExtProc gRPC server options. A BUFFERED request body
-// arrives as one ProcessingRequest, so the receive limit covers authorization.max_body_size
-// and never drops below grpc-go's default.
+// grpcServerOptions builds the ExtProc gRPC server options. The gateway can send a complete body
+// as one ProcessingRequest, so the receive limit covers authorization.max_body_size and, while
+// assessment is enabled, max_listing_bytes. It never drops below grpc-go's default.
 func grpcServerOptions(cfg *extprocconfig.Config) []grpc.ServerOption {
+	largestBody := cfg.Authorization.MaxBodySize
+	if cfg.Authorization.Assessment.Enabled() {
+		largestBody = max(largestBody, cfg.Authorization.Assessment.MaxListingBytes)
+	}
 	return []grpc.ServerOption{
 		grpc.MaxConcurrentStreams(uint32(cfg.GRPC.MaxConcurrentStreams)), // #nosec G115 -- Validate rejects values outside the uint32 range.
 		grpc.KeepaliveParams(keepalive.ServerParameters{}),
-		grpc.MaxRecvMsgSize(max(cfg.Authorization.MaxBodySize+grpcRecvMsgOverhead, grpcDefaultMaxRecvMsgSize)),
+		grpc.MaxRecvMsgSize(max(largestBody+grpcRecvMsgOverhead, grpcDefaultMaxRecvMsgSize)),
 	}
 }
 

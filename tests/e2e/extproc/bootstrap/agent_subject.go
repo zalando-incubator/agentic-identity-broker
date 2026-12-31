@@ -253,7 +253,10 @@ func (e *TestEnvironment) StartAgainstBroker(brokerURL string) (recorder *Record
 	if err != nil {
 		return nil, err
 	}
-	svc := e.newServer(exchanger, recorder, approvalGate)
+	svc, err := e.newServer(exchanger, recorder, approvalGate)
+	if err != nil {
+		return nil, err
+	}
 	if e.Config.GrantContext.Enabled {
 		resolver, err := grantcontext.NewPermitResolverFromConfig(context.Background(), e.Config, exchanger, e.logger)
 		if err != nil {

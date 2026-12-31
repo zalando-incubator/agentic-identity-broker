@@ -46,6 +46,7 @@ const sidebars = {
         'guides/operate-oauth2-server-modes',
         'guides/token-exchange-gateway',
         'guides/agentgateway-token-exchange',
+        'guides/assess-tool-calls',
         'guides/configure-encryption',
         'guides/deploy-on-kubernetes',
         'deployment/kubernetes-irsa',

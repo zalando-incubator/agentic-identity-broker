@@ -85,6 +85,17 @@ func RegisterFlags(cmd *cobra.Command) {
 	cmd.Flags().String("authorization.default_decision", "", "decision when the policy result is undefined; must remain deny (default: deny)")
 	cmd.Flags().Duration("authorization.evaluation_timeout", 0, "OPA evaluation timeout (default: 100ms)")
 	cmd.Flags().Int("authorization.max_body_size", 0, "maximum request body size in bytes for OPA evaluation (default: 1048576)")
+	// Decision model assessment flags. The structured key questions is a YAML value only.
+	cmd.Flags().String("authorization.assessment.mode", "", "decision model assessment mode: disabled, shadow, guidance, auto_approve (default: disabled)")
+	cmd.Flags().String("authorization.assessment.endpoint", "", "decision endpoint URL (required while assessment is enabled)")
+	cmd.Flags().String("authorization.assessment.model", "", "decision model name (required while assessment is enabled)")
+	cmd.Flags().String("authorization.assessment.credential_file", "", "filesystem path to the bearer credential of the decision endpoint (optional)")
+	cmd.Flags().Duration("authorization.assessment.request_timeout", 0, "decision model request timeout, at most 2s (default: 500ms)")
+	cmd.Flags().Int("authorization.assessment.max_context_bytes", 0, "maximum assessment context size in bytes (default: 16384)")
+	cmd.Flags().Int("authorization.assessment.max_listing_bytes", 0, "maximum tools/list response size in bytes that ExtProc reads (default: 1048576)")
+	cmd.Flags().String("authorization.assessment.organization.name", "", "organization name in the assessment context (required while assessment is enabled)")
+	cmd.Flags().String("authorization.assessment.organization.description", "", "description of who is inside the organization (required while assessment is enabled)")
+	cmd.Flags().StringSlice("authorization.assessment.organization.internal_domains", nil, "domains inside the organization (required while assessment is enabled)")
 	// Approval gating flags
 	cmd.Flags().Bool("tool_approvals.enabled", false, "enable broker approval gating (default: false)")
 	cmd.Flags().String("tool_approvals.url", "", "identity broker approval API base URL")
@@ -114,7 +125,6 @@ func loadFromViperWithCommand(v *viper.Viper, cmd *cobra.Command) (*Config, erro
 	// Configure env var prefix and key replacer
 	v.SetEnvPrefix("EXTPROC")
 	v.SetEnvKeyReplacer(strings.NewReplacer(configutil.Delimiter, "_", ".", "_"))
-	v.AutomaticEnv()
 
 	// Apply defaults. Empty-string defaults for required fields are intentional:
 	// they register the keys with Viper so that AutomaticEnv can supply values
@@ -132,6 +142,11 @@ func loadFromViperWithCommand(v *viper.Viper, cmd *cobra.Command) (*Config, erro
 			return nil, fmt.Errorf("failed to read config file %q: %w", configPath, err)
 		}
 	}
+
+	// The question list has no environment form. Its value is fixed before the environment applies.
+	questions := configutil.Key("authorization", "assessment", "questions")
+	v.Set(questions, v.Get(questions))
+	v.AutomaticEnv()
 
 	// Apply CLI flag overrides at the highest precedence.
 	// Only flags that were explicitly set on the command line are applied, so
@@ -275,6 +290,61 @@ func bindFlags(v *viper.Viper, cmd *cobra.Command) {
 			func() interface{} { i, _ := cmd.Flags().GetInt("authorization.max_body_size"); return i },
 		},
 		{
+			"authorization.assessment.mode", configutil.Key("authorization", "assessment", "mode"),
+			func() interface{} { s, _ := cmd.Flags().GetString("authorization.assessment.mode"); return s },
+		},
+		{
+			"authorization.assessment.endpoint", configutil.Key("authorization", "assessment", "endpoint"),
+			func() interface{} { s, _ := cmd.Flags().GetString("authorization.assessment.endpoint"); return s },
+		},
+		{
+			"authorization.assessment.model", configutil.Key("authorization", "assessment", "model"),
+			func() interface{} { s, _ := cmd.Flags().GetString("authorization.assessment.model"); return s },
+		},
+		{
+			"authorization.assessment.credential_file", configutil.Key("authorization", "assessment", "credential_file"),
+			func() interface{} {
+				s, _ := cmd.Flags().GetString("authorization.assessment.credential_file")
+				return s
+			},
+		},
+		{
+			"authorization.assessment.request_timeout", configutil.Key("authorization", "assessment", "request_timeout"),
+			func() interface{} {
+				d, _ := cmd.Flags().GetDuration("authorization.assessment.request_timeout")
+				return d
+			},
+		},
+		{
+			"authorization.assessment.max_context_bytes", configutil.Key("authorization", "assessment", "max_context_bytes"),
+			func() interface{} { i, _ := cmd.Flags().GetInt("authorization.assessment.max_context_bytes"); return i },
+		},
+		{
+			"authorization.assessment.max_listing_bytes", configutil.Key("authorization", "assessment", "max_listing_bytes"),
+			func() interface{} { i, _ := cmd.Flags().GetInt("authorization.assessment.max_listing_bytes"); return i },
+		},
+		{
+			"authorization.assessment.organization.name", configutil.Key("authorization", "assessment", "organization", "name"),
+			func() interface{} {
+				s, _ := cmd.Flags().GetString("authorization.assessment.organization.name")
+				return s
+			},
+		},
+		{
+			"authorization.assessment.organization.description", configutil.Key("authorization", "assessment", "organization", "description"),
+			func() interface{} {
+				s, _ := cmd.Flags().GetString("authorization.assessment.organization.description")
+				return s
+			},
+		},
+		{
+			"authorization.assessment.organization.internal_domains", configutil.Key("authorization", "assessment", "organization", "internal_domains"),
+			func() interface{} {
+				ss, _ := cmd.Flags().GetStringSlice("authorization.assessment.organization.internal_domains")
+				return ss
+			},
+		},
+		{
 			"tool_approvals.enabled", configutil.Key("tool_approvals", "enabled"),
 			func() interface{} { b, _ := cmd.Flags().GetBool("tool_approvals.enabled"); return b },
 		},
@@ -396,6 +466,17 @@ func applyDefaults(v *viper.Viper) {
 	v.SetDefault(configutil.Key("authorization", "default_decision"), "deny")
 	v.SetDefault(configutil.Key("authorization", "evaluation_timeout"), "100ms")
 	v.SetDefault(configutil.Key("authorization", "max_body_size"), 1048576)
+	v.SetDefault(configutil.Key("authorization", "assessment", "mode"), string(AssessmentModeDisabled))
+	v.SetDefault(configutil.Key("authorization", "assessment", "endpoint"), "")
+	v.SetDefault(configutil.Key("authorization", "assessment", "model"), "")
+	v.SetDefault(configutil.Key("authorization", "assessment", "credential_file"), "")
+	v.SetDefault(configutil.Key("authorization", "assessment", "request_timeout"), "500ms")
+	v.SetDefault(configutil.Key("authorization", "assessment", "max_context_bytes"), 16384)
+	v.SetDefault(configutil.Key("authorization", "assessment", "max_listing_bytes"), 1048576)
+	v.SetDefault(configutil.Key("authorization", "assessment", "organization", "name"), "")
+	v.SetDefault(configutil.Key("authorization", "assessment", "organization", "description"), "")
+	v.SetDefault(configutil.Key("authorization", "assessment", "organization", "internal_domains"), []string{})
+	v.SetDefault(configutil.Key("authorization", "assessment", "questions"), DefaultAssessmentQuestions())
 	v.SetDefault(configutil.Key("tool_approvals", "enabled"), false)
 	v.SetDefault(configutil.Key("tool_approvals", "url"), "")
 	v.SetDefault(configutil.Key("tool_approvals", "long_poll_timeout_seconds"), 30)
@@ -445,6 +526,10 @@ func expandEnvVars(cfg *Config) {
 	cfg.Authorization.Policy.Package = os.ExpandEnv(cfg.Authorization.Policy.Package)
 	cfg.Authorization.Policy.Decision = os.ExpandEnv(cfg.Authorization.Policy.Decision)
 	cfg.Authorization.DefaultDecision = os.ExpandEnv(cfg.Authorization.DefaultDecision)
+	cfg.Authorization.Assessment.Mode = AssessmentMode(os.ExpandEnv(string(cfg.Authorization.Assessment.Mode)))
+	cfg.Authorization.Assessment.Endpoint = os.ExpandEnv(cfg.Authorization.Assessment.Endpoint)
+	cfg.Authorization.Assessment.Model = os.ExpandEnv(cfg.Authorization.Assessment.Model)
+	cfg.Authorization.Assessment.CredentialFile = os.ExpandEnv(cfg.Authorization.Assessment.CredentialFile)
 	cfg.ToolApprovals.URL = os.ExpandEnv(cfg.ToolApprovals.URL)
 	cfg.Sessions.Extraction.HTTPHeader = os.ExpandEnv(cfg.Sessions.Extraction.HTTPHeader)
 	// Expand telemetry fields

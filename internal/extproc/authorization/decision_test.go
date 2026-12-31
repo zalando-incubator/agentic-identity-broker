@@ -55,3 +55,9 @@ func TestParseDecision_EmptyResult_Deny(t *testing.T) {
 	d := authorization.ParseDecision(map[string]any{})
 	assert.Equal(t, "deny", d.Action)
 }
+
+func TestParseDecision_AllowKeepsTheApprovalContext(t *testing.T) {
+	d := authorization.ParseDecision(map[string]any{"action": authorization.ActionAllow, "approval_context": map[string]any{"description": "Share inside", "risk_level": "low"}})
+	assert.Equal(t, authorization.ActionAllow, d.Action)
+	assert.Equal(t, &authorization.ApprovalContext{Description: "Share inside", RiskLevel: "low"}, d.ApprovalContext)
+}

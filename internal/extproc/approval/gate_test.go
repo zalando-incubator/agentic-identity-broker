@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -39,8 +41,10 @@ type brokerStub struct {
 	createErr  error
 	consumeErr error
 
-	readDelay   time.Duration
-	createDelay time.Duration
+	readDelay time.Duration
+	// readAfterDeadline makes a read return its result only after the deadline of its context.
+	readAfterDeadline bool
+	createDelay       time.Duration
 
 	readCalls     []readCall
 	createCalls   []createCall
@@ -51,7 +55,9 @@ type brokerStub struct {
 
 func (b *brokerStub) Read(ctx context.Context, principal string, sessions []string) ([]Pair, string, error) {
 	started := time.Now()
-	if err := waitForBrokerDelay(ctx, b.readDelay); err != nil {
+	if b.readAfterDeadline {
+		<-ctx.Done()
+	} else if err := waitForBrokerDelay(ctx, b.readDelay); err != nil {
 		return nil, "", err
 	}
 	b.mu.Lock()
@@ -355,9 +361,11 @@ func TestGateReliesOnBrokerDedupForStaleCacheMisses(t *testing.T) {
 func TestGateConsumesOnceApprovalBeforeProceedingAndReleasesOnFailure(t *testing.T) {
 	invocation := testInvocation()
 	cache := NewCache(time.Minute, time.Minute, slog.New(slog.DiscardHandler))
+	once := approvedRecord("once", invocation.ToolName, map[string]string{}, "once", time.Now().UTC())
+	once.ReviewedArgumentNames = slices.Collect(maps.Keys(invocation.Arguments))
 	cache.Replace([]Pair{{
 		Identity:  invocation.Identity,
-		Approvals: []Record{approvedRecord("once", invocation.ToolName, map[string]string{}, "once", time.Now().UTC())},
+		Approvals: []Record{once},
 	}}, `"v1"`)
 	broker := &brokerStub{consumeErr: errors.New("broker unavailable")}
 	gate := NewGate(cache, broker, slog.New(slog.DiscardHandler))

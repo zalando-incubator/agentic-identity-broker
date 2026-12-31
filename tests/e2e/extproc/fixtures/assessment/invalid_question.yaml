@@ -1,0 +1,28 @@
+oauth2:
+  token_endpoint: "https://identity-broker.example.com/oauth2/token"
+  issuer: "https://upstream-oauth2.example.com"
+  client_id: "extproc-gateway"
+  client_secret: "synthetic-client-secret"
+  client_assertion_type: "id_token"
+
+authorization:
+  enabled: true
+  policy:
+    path: "fixtures/policies/tool_assessment.rego"
+  assessment:
+    mode: "guidance"
+    endpoint: "https://agentgateway.internal.example.com/v1/decisions"
+    model: "jev-1.14.0"
+    organization:
+      name: "Example Corp"
+      description: "Employees of Example Corp."
+      internal_domains: ["example.com"]
+    questions:
+      - name: "leaves_organization"
+        type: "predicate"
+        instructions: "Does the call give access to a party outside the organization?"
+        yes_when: "A recipient is outside."
+
+tool_approvals:
+  enabled: true
+  url: "https://identity-broker.example.com"

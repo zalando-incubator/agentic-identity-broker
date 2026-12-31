@@ -169,7 +169,11 @@ func buildMCPInput(input OPAInput, parsed any, sessionID, targetServerName strin
 			return nil, fmt.Errorf("input builder: tools/call missing or invalid params.name")
 		}
 		mcpInput["tool_name"] = name
-		if args, ok := msg.Params["arguments"].(map[string]any); ok && len(args) > 0 {
+		args, ok := msg.Params["arguments"].(map[string]any)
+		if msg.Params["arguments"] != nil && !ok {
+			return nil, fmt.Errorf("input builder: tools/call params.arguments is not an object")
+		}
+		if len(args) > 0 {
 			mcpInput["arguments"] = args
 		}
 		input["type"] = "mcp_tool_call"

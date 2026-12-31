@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -42,16 +44,17 @@ type syncResponsePair struct {
 }
 
 type toolApprovalSummary struct {
-	ID             string            `json:"id"`
-	ToolName       string            `json:"tool_name"`
-	ArgumentsHash  string            `json:"arguments_hash"`
-	ToolPattern    string            `json:"tool_pattern"`
-	ParamsPattern  map[string]string `json:"params_pattern"`
-	Status         string            `json:"status"`
-	Persistence    *string           `json:"persistence,omitempty"`
-	Consumed       bool              `json:"consumed"`
-	AgentSessionID *string           `json:"agent_session_id,omitempty"`
-	ApprovedAt     *time.Time        `json:"approved_at,omitempty"`
+	ID                    string            `json:"id"`
+	ToolName              string            `json:"tool_name"`
+	ArgumentsHash         string            `json:"arguments_hash"`
+	ToolPattern           string            `json:"tool_pattern"`
+	ParamsPattern         map[string]string `json:"params_pattern"`
+	ReviewedArgumentNames []string          `json:"reviewed_argument_names"`
+	Status                string            `json:"status"`
+	Persistence           *string           `json:"persistence,omitempty"`
+	Consumed              bool              `json:"consumed"`
+	AgentSessionID        *string           `json:"agent_session_id,omitempty"`
+	ApprovedAt            *time.Time        `json:"approved_at,omitempty"`
 }
 
 func toSummary(a *storage.ToolApproval) toolApprovalSummary {
@@ -67,6 +70,8 @@ func toSummary(a *storage.ToolApproval) toolApprovalSummary {
 	if s.ParamsPattern == nil {
 		s.ParamsPattern = map[string]string{}
 	}
+	s.ReviewedArgumentNames = slices.AppendSeq(make([]string, 0, len(a.Arguments)), maps.Keys(a.Arguments))
+	slices.Sort(s.ReviewedArgumentNames)
 	if a.Persistence != nil {
 		p := string(*a.Persistence)
 		s.Persistence = &p

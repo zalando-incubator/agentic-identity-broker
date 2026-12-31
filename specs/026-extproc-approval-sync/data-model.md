@@ -69,7 +69,8 @@ One approval as delivered by `GET /api/approvals`, plus one local-only field.
 | `ID` | `string` | `id` | Broker approval UUID; used for consume and by the ExtProc-local candidate ranker |
 | `ToolName` | `string` | `tool_name` | Concrete tool of the originating invocation |
 | `ToolPattern` | `string` | `tool_pattern` | Glob; matched via `toolpattern.Matches` |
-| `ParamsPattern` | `map[string]string` | `params_pattern` | Param → canonical glob; absent keys unconstrained |
+| `ParamsPattern` | `map[string]string` | `params_pattern` | Param → canonical glob; an absent reviewed key can have any value |
+| `ReviewedArgumentNames` | `[]string` | `reviewed_argument_names` | Names of all reviewed arguments; a call with another name does not match |
 | `Status` | `string` | `status` | `pending` \| `approved` \| `denied` |
 | `Persistence` | `*string` | `persistence` | `once` \| `session` \| `permanent`; nil while pending |
 | `Consumed` | `bool` | `consumed` | Broker-reported |

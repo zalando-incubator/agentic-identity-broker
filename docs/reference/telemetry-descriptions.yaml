@@ -18,6 +18,7 @@ spans:
   encryption.decrypt: Decrypts data with the AWS Encryption SDK, through the AWS KMS hierarchical keyring or, with a base64 key, a raw AES keyring.
   encryption.encrypt: Encrypts data with the AWS Encryption SDK, through the AWS KMS hierarchical keyring or, with a base64 key, a raw AES keyring.
   extproc.approval.gate: Decides whether a tool call proceeds, needs the user's approval first, or is denied. It does not wait for the approval.
+  extproc.assessment: Assesses one tool call with the decision model, evaluates the policy with the answers, and selects the outcome of the call. It starts only if the policy asks for the assessment and no decision or pending approval applies to the call. It ends before the approval gate runs and before ExtProc forwards the call.
   extproc.client_assertion.refresh: Obtains a new client assertion through the client credentials grant.
   extproc.grant_context.evaluate: Calls the broker's AuthZEN access evaluation endpoint for the subject token and the requested resource. The resolver calls it on a cache miss, once for all concurrent requests for the same token and resource. Caller-policy and consent denials are authorization denials, never cached; only consent denials offer recovery.
   extproc.grant_context.resolve: Returns the delegation permit for the subject token and the requested resource, from ExtProc's permit cache or from the broker. With `grant_context.enabled`, ExtProc resolves it once per request, in the headers phase, and uses it for every OPA decision of the request, including each message of an MCP batch. A permit that expires before a decision fails the request; ExtProc does not resolve it again.
@@ -199,6 +200,10 @@ attributes:
   approval.sync_version: Version of the approval sync state. A change to an approval increments it.
   approval.tool_name: Name of the tool that the agent asked to call.
   approval.tool_pattern: Tool pattern that the approval covers.
+  assessment.listing_result: "Use of an observed `tools/list` response: ExtProc stored its tool definitions, or it did not and removed or kept the earlier ones."
+  assessment.outcome: Outcome that the system rules select for an assessed tool call, before the approval gate or the forward runs. A failure of the gate after that does not change it.
+  assessment.status: Result of the attempt to assess a tool call. Only `complete` has a valid answer for each question.
+  assessment.unavailable_reason: Why the decision model gave no response. It is present only if `assessment.status` is `unavailable`.
   authorization.action: Action of the policy decision, such as `allow`, `deny` or `approval_required`. When `authorization.result_code` is `unsupported_action`, it is the action that the policy returned, and ExtProc denies the request.
   authorization.duration_ms: Duration of the policy evaluation in milliseconds.
   authorization.method: MCP method of the request, such as `tools/call`. A method that is not on the allowlist is `unknown`.

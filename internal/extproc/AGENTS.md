@@ -25,6 +25,16 @@ internal/extproc/
     decision.go      `OPADecision` and result extraction
     doc.go           Package documentation
 
+  assessment/
+    assessor.go      One assessment attempt: lookup, context, model request, telemetry
+    listing.go, store.go  `tools/list` parsing and the in-memory definitions for each partition and server
+    context.go       The document that the decision model receives
+    client.go        One decision request: deadline, credential file, `traceparent` only, response limit
+    answers.go       Validation of each answer and of the status
+    policy_function.go  The OPA function `aib.assessment()`
+    conditions.go, rules.go  Conditions for automatic approval and the outcome of an assessed call
+    telemetry.go     Bounded statuses, outcomes, and instruments; no names, contents, or credentials
+
   approval/
     cache.go         Approval cache, matching, reservations, and eviction
     client.go        Broker approval API client
@@ -45,6 +55,7 @@ internal/extproc/
 
   server/
     server.go       ExtProc gRPC request processing, OPA, and approval-gate integration
+    assessment.go   Assessed-call path and observation of `tools/list` responses
     exchanger.go    RFC 8693 exchange, cache, singleflight, stale fallback, and refresh
     circuit_breaker.go  Broker-failure circuit breaker
     *_test.go       Unit, cancellation, cache, security, circuit-breaker, and TLS coverage
@@ -80,6 +91,7 @@ Some agentgateway scenarios use Docker and `Ordered` to share the expensive cont
 |---|---|
 | `Config` | gRPC, OAuth2, cache, log, circuit breaker, OPA, approval, session, and telemetry configuration |
 | `AuthorizationConfig` | OPA enabled flag, policy, default decision, timeout, and body limit |
+| `AssessmentConfig` | Assessment mode, decision endpoint, model, credential file, limits, organization values, and questions |
 | `PolicyConfig` | Local Rego or OPA configuration file, package, and decision |
 | `ToolApprovalsConfig` | Approval gate enable flag, broker URL, long-poll timeout, idle TTL, request timeout, and maximum staleness |
 | `SessionsConfig` | Agent-session extraction configuration |
@@ -124,6 +136,7 @@ Some agentgateway scenarios use Docker and `Ordered` to share the expensive cont
 | `Exchanger` interface | Port: `Exchange(ctx, subjectToken, resourceURI string) (ExchangeResult, error)`, `ExchangeBound(ctx, subjectToken, resourceURI, observed *ExchangeResult, ExchangeResultBinding)` + `Shutdown()` |
 | `ExchangeResultBinding` | Human permit: principal, agent UUID, sorted, de-duplicated resource scopes and parsed grant-update instant. Agent permit: subject category, agent UUID, scopes and Grant Revision `(GrantID, Version)`, no principal. Exchange identities must match; an absent category from an older broker compares as `human` |
 | `ApprovalGate` interface | Port: `Evaluate(context.Context, approval.Invocation) approval.Outcome` |
+| `AssessmentGate` interface | Port for assessed calls: `Find` (before the model request), `Denial` (before an automatic forward), `Apply` (approval path). `approval.Gate` implements it and `ApprovalGate` |
 | `PermitResolver` interface | Port: `Resolve(ctx, subjectToken, resourceURI) (grantcontext.Result, hit bool, error)` + `Shutdown()` (ADR 048) |
 | `Server` struct | Implements `ExternalProcessorServer`. Fields: `cfg`, `exchanger`, `authorizer`, `approvalGate`, optional `grantContextResolver`, `logger` |
 | `NewServer(cfg, exchanger, logger)` | Constructor with OPA and approval handling disabled |
@@ -220,6 +233,31 @@ It produces `mcp_tool_call` for `tools/call`, or `mcp_method` for other methods.
 Other protocols produce `type="unknown"` with the raw body in `input.attributes.request.http.body`.
 Local policy paths use `rego.PreparedEvalQuery`. OPA configuration files use the bundle-aware SDK.
 
+Deny a request if an evaluation has an error, a timeout, or an undefined result.
+The stop of an evaluation at `aib.assessment()` is not an error, and this rule does not change for it.
+
+### Decision model assessment
+
+`adrs/20261124-212043-decision-model-assessment.md` governs this path. Read
+`specs/20261123-194542-decision-model-tool-approvals/contracts/` before a change.
+
+```text
+tools/list     → OPA allow → forward → observe response headers, body, and trailers
+               → store definitions (when the SSE response event ends, or at stream end for JSON)
+tools/call     → OPA, and the policy calls aib.assessment() → stop, no decision
+               → approval gate finds an existing decision? use it, and evaluate with not_required
+               → one model request → permit deadline → OPA with the assessment
+               → rules: forward | approval gate | 403
+```
+
+- A policy calls `aib.assessment()` in one rule and reads that rule everywhere else. It needs no rule that starts an assessment.
+- Bind the assessment to one evaluation through its context. Do not add it to `OPAInput`.
+- Keep a call for a person, or deny it, for each failure. Only the conditions of `automaticApproval` can give an automatic approval, and a policy cannot disable one.
+- Return each response chunk unchanged. An observed listing must not delay or change the response of the client.
+- Do not put a tool name, an argument, definition text, question text, or a principal into a signal of this package.
+- Do not keep the context or the model response after the call.
+- Connect the parts only in `cmd/extproc-token-exchange/root.go` with `Server.WithAssessment`. The gRPC receive limit there must hold a listing of `max_listing_bytes`.
+
 ### Grant context
 
 With `grant_context.enabled`, `adrs/048-authzen-delegation-pip.md` supersedes ADR 028's ordering and input.
@@ -257,7 +295,10 @@ Read `adrs/036-extproc-approval-cache-and-gate.md` and the Feature 026 contracts
 - Replace full snapshots on `200`. Refresh confirmation time on `304`.
 - Keep one long-poll loop per instance, with active session IDs.
 - Enforce `tool_approvals.max_staleness` and reject older targeted ETags.
-- Require a successful authoritative read before approval creation after a cache miss.
+- Require a successful authoritative read before approval creation after a cache miss. A held match that no longer applies is not a confirmed miss, thus `Gate.Apply` reads again.
+- Let a stored approval cover only calls whose argument names the user reviewed (`adrs/20261227-072128-approval-covers-reviewed-arguments.md`).
+- Before an automatic forward, `Gate.Denial` finds a permanent denial of the tool and a denial of the identical call. Stale state is unknown, never the absence of a denial (`adrs/20261124-212043-decision-model-assessment.md`).
+- Deny a batch if the policy asked for the assessment of a tool call in it and returned `allow`, apart from the modes `disabled` and `shadow`.
 - Deny failed or malformed reads. Do not treat them as confirmed misses.
 - Reserve `once` approvals locally. Forward only after the consume endpoint returns `200`.
 - Release reservations on consume failure.
@@ -371,6 +412,14 @@ Read `internal/extproc/config/config.go` and `internal/extproc/config/loader.go`
 | `authorization.default_decision` | `deny` | Must remain fail-closed |
 | `authorization.evaluation_timeout` | `100ms` | |
 | `authorization.max_body_size` | `1048576` | Bytes |
+| `authorization.assessment.mode` | `disabled` | `shadow`, `guidance`, and `auto_approve` require `authorization.enabled` and `tool_approvals.enabled` |
+| `authorization.assessment.endpoint`, `.model` | `""` | Required in an enabled mode |
+| `authorization.assessment.credential_file` | `""` | Read for each model request |
+| `authorization.assessment.request_timeout` | `500ms` | At most `2s` |
+| `authorization.assessment.max_context_bytes` | `16384` | 1 KiB to 256 KiB |
+| `authorization.assessment.max_listing_bytes` | `1048576` | 1 KiB to 8 MiB |
+| `authorization.assessment.organization.*` | _(empty)_ | `name`, `description`, and `internal_domains` are required in an enabled mode |
+| `authorization.assessment.questions` | Default question set | YAML only. A list replaces the full set |
 | `tool_approvals.enabled` | `false` | Requires `authorization.enabled` when true |
 | `tool_approvals.url` | `""` | Required when approval handling is enabled |
 | `tool_approvals.long_poll_timeout_seconds` | `30` | Must be 1–120 when approval handling is enabled |
@@ -392,6 +441,7 @@ Use `examples/config/extproc-opa-authorization.yaml` for OPA.
 Use `examples/config/extproc-telemetry.yaml` for OpenTelemetry.
 Use `examples/config/extproc-tool-approvals.yaml` for approval gating.
 Use `examples/config/extproc-grant-context.yaml` for broker grant context.
+Use `examples/config/extproc-tool-assessment.yaml` and `examples/config/assessment-policy.rego` for the decision model assessment.
 
 ## Docker Compose
 

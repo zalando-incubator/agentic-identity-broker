@@ -54,6 +54,20 @@ authorization:
   evaluation_timeout: 100ms
   max_body_size: 1048576
 
+  # Decision model assessment is disabled. To use it, add a provider for tool-assessment to
+  # mocks/agentgateway/config.yaml, and select shadow, guidance, or auto_approve.
+  assessment:
+    mode: "disabled"
+    endpoint: "http://agentgateway:4001/v1/decisions"
+    model: "tool-assessment"
+    request_timeout: 500ms
+    max_context_bytes: 16384
+    max_listing_bytes: 1048576
+    organization:
+      name: "Example Corp"
+      description: "Employees of Example Corp. All other parties are outside, including partners, customers, and personal accounts."
+      internal_domains: ["example.com"]
+
 tool_approvals:
   enabled: true
   url: "http://identity-broker:8000"

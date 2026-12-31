@@ -191,7 +191,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 017 | `adrs/017-optional-agent-client-id.md` | Optional/nullable Agent client_id |
 | 018 | `adrs/018-approval-endpoint-auth-boundaries.md` | Endpoint-specific approval authentication boundaries |
 | 027 | `adrs/027-extproc-telemetry-shared-dependency.md` | ExtProc telemetry shared dependency |
-| 028 | `adrs/028-opa-extproc-authorization.md` | OPA authorization in ExtProc via embedded SDK |
+| 028 | `adrs/028-opa-extproc-authorization.md` | OPA authorization in ExtProc via embedded SDK; superseded in part by `20261124-212043-decision-model-assessment` |
 | 029 | `adrs/029-token-exchange-client-assertion-trust-anchor.md` | Dedicated client-assertion trust anchor |
 | 030 | `adrs/030-normalize-protected-resources.md` | Normalized, globally unique protected-resource child records |
 | 030 | `adrs/030-vendor-neutral-oidc-trust.md` | Vendor-neutral CDK OIDC trust configuration |
@@ -201,7 +201,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 034 | `adrs/034-audience-absent-impersonation-credentials.md` | Explicit absent-audience policy for signed impersonation credentials |
 | 035 | `adrs/035-root-mounted-spa.md` | Root-mounted SPA. `/consent` is not mounted |
 | 035 | `adrs/035-shared-tool-pattern-matching.md` | Approval pattern grammar shared with ExtProc |
-| 036 | `adrs/036-extproc-approval-cache-and-gate.md` | ExtProc approval cache, sync, and request gate |
+| 036 | `adrs/036-extproc-approval-cache-and-gate.md` | ExtProc approval cache, sync, and request gate; superseded in part by `20261124-212043-decision-model-assessment` |
 | 036 | `adrs/036-extproc-metadata-token-exchange-input.md` | Token-exchange input from gateway metadata |
 | 036 | `adrs/036-public-client-token-endpoint-auth.md` | Explicit public-client authentication, extended by CIMD ADR 037 |
 | 037 | `adrs/037-cimd-client-authentication-key-domain.md` | Separate CIMD authentication keys and public JWK sets |
@@ -220,6 +220,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 047 | `adrs/047-unique-agent-external-id-reconcile.md` | Unique Agent external IDs, collection PUT reconciliation, safe migration 047, and Admin API 3.0.0 |
 | 048 | `adrs/048-authzen-delegation-pip.md` | AuthZEN delegation PDP sharing exchange resolution; opt-in ExtProc grant-context resolver with bounded permit freshness and identity-safe permit-bound result reuse; `granted_permission_sets` deprecation. `20261211-130600-agent-self-grants-and-service-account-links` partly supersedes §10 only for agent-kind `(GrantID, Version)` revision binding, which `20261218-132438-agent-subject-token-exchange` implements; current human bindings remain unchanged. `20261218-132438-agent-subject-token-exchange` partly supersedes §§ 1, 4–6 and applies § 10 for agent subjects only. |
 | 048 | `adrs/048-wildcard-web-redirect-uris.md` | Bounded HTTPS host wildcards for opaque Agent redirect URIs; CIMD callbacks remain exact |
+| 20261124-212043 | `adrs/20261124-212043-decision-model-assessment.md` | Decision model assessment in ExtProc that the policy asks for with the function `aib.assessment()`, tool definitions from servers, and system conditions for automatic approval; supersedes in part `028-opa-extproc-authorization` and `036-extproc-approval-cache-and-gate` |
 | 20261125-155107 | `adrs/20261125-155107-compose-local-oauth-issuer.md` | Compose uses a loopback OAuth2 issuer while AuthZEN keeps its container-reachable PDP; partly supersedes `048-authzen-delegation-pip` §1. |
 | 20261125-154231 | `adrs/20261125-154231-service-accounts-stored-jwt.md` | Service accounts on third-party services: stored JWT checked for form only and never verified (not a Principle I exception), `service_id` encryption, derived status, optional `If-Match`, `RESTRICT` service deletion, migration `050` |
 | 20261127-130441 | `adrs/20261127-130441-object-labels-annotations.md` | Admin-only labels and annotations on Agents, Services, Permission Sets, and Service Accounts; strict `jsontext` decoding, reserved `agenticidentitybroker.dev` prefix, per-resource write semantics, migrations `051` and `052`, no runtime effect; extends `047-unique-agent-external-id-reconcile` |
@@ -245,6 +246,7 @@ See Principle II in `.specify/memory/constitution.md`.
 | 20261217-082004 | `adrs/20261217-082004-cimd-document-client-name.md` | Hosted CIMD documents publish the deployment-wide `third_party_oauth2.client_name` as `client_name` when it is set; End-User API 2.5.0; partly supersedes `044-client-registration-independent-of-authentication` D-C |
 | 20261218-132438 | `adrs/20261218-132438-agent-subject-token-exchange.md` | Agent-subject branch in the shared grant resolution: agent grant, staleness, coverage, Account Link and ceiling checked on every request; denials without consent link; credential-free delegation check; Token Source and stored-JWT hand-out through an agent-kind Service Account Session (migration `064`); sweep pass; `subject_category`; gateway agent binding to the Grant Revision. End-User API 3.1.0, Admin API 4.3.0. Partly supersedes `045-agent-subject-impersonation` decision 6, `048-authzen-delegation-pip` §§ 1, 4–6 and `033-request-security-context-propagation` § 3 for agent subjects only. |
 | 20261223-081718 | `adrs/20261223-081718-cel-opa-policy-type.md` | Type `cel+opa` for the token-exchange caller policy and for impersonation rules: CEL first, then OPA, both must allow; each stage keeps its position and responses; CEL binding controls apply. For this type only, partly supersedes the one-engine rule of `20261121-061324-opa-impersonation-authorization` and `20261211-131810-opa-token-exchange-authorization`, `048-authzen-delegation-pip` §§ 1–2, and decision 10 of `20261218-132438-agent-subject-token-exchange`; each stage follows the text of its engine. |
+| 20261227-072128 | `adrs/20261227-072128-approval-covers-reviewed-arguments.md` | A stored approval covers only calls whose argument names the user reviewed; sync summary member `reviewed_argument_names`; End-User API 3.4.0; no migration. Extends `035-shared-tool-pattern-matching` and `036-extproc-approval-cache-and-gate`. |
 
 ## Domain Glossary
 
@@ -298,6 +300,7 @@ Read `ARCHITECTURE.md` for the full glossary and relationships.
 | **ResourceURI** | Normalized protected-resource URI for RFC 8693 token exchange. |
 | **CEL Expression** | Policy for privileged-client authorization and JWT claim extraction. |
 | **ToolApproval** | Human-in-the-loop authorization for an agent tool call with pending, approved, or denied status. |
+| **Reviewed Argument Names** | Names of the arguments of the call that a person reviewed; a stored approval covers no call with another argument name. Not an input schema. |
 | **Key Set Source** | Origin of one trust anchor's public keys: `remote` (`jwks_uri`, discovery, or ADR 029 reuse), `inline` (`jwks`), or `file` (`jwks_file`). One per trust anchor. Not the JWKS publisher's `KeySource`. |
 | **Local Key Set** | Validated JWK Set from an inline or file Key Set Source: public asymmetric keys only, unique `kid`, at most 1 MiB. Never published. |
 | **Trust Directory** | Directory `security.trust_material_dir`, the only place the broker reads key-set files, opened through `os.Root`. |

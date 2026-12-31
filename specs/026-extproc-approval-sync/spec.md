@@ -191,6 +191,8 @@ An agent calls a medium-risk tool that requires human approval. ExtProc detects 
 
 6. **Given** a `session`-scoped approval has been granted for `create_pull_request` in agent session `sess-abc`, **When** that agent session (its `agent_session_id`) ends, **Then** ExtProc evicts the session-scoped approval from its local cache and the next `create_pull_request` call in a new session requires fresh approval.
 
+7. **Given** a permanent approval for `create_issue` that permits any value of the reviewed argument `repo`, **When** the agent calls `create_issue` with `repo` and with the new argument `path`, **Then** the approval does not cover the call, and ExtProc creates a pending approval.
+
 ---
 
 ### User Story 2 — No Spurious Approval When the Policy Denies (Priority: P1)
@@ -367,7 +369,8 @@ ExtProc MUST NOT call `POST /api/approvals` when OPA returns `action: "deny"`. E
 ### FR-015: Glob/Wildcard Approval Matching
 When matching an incoming tool call against cached approval records, ExtProc MUST use the shared `internal/domain/approval/toolpattern` package for `tool_pattern` and `params_pattern` matching. ADR 035 permits this precise domain import. An approval record matches a tool call when:
 1. `tool_name` matches `tool_pattern` (`*` glob with `\*` as a literal asterisk; e.g. `create_pull_request`, `issues.*`, `*`), AND
-2. every constrained key in `params_pattern` glob-matches the canonicalized argument value (`toolpattern.Canonical`); unconstrained params are implicitly `*`.
+2. every constrained key in `params_pattern` glob-matches the canonicalized argument value (`toolpattern.Canonical`); unconstrained reviewed params are implicitly `*`, AND
+3. each argument name of the call is in `reviewed_argument_names` or in `params_pattern` ([20261227-072128-approval-covers-reviewed-arguments](../../adrs/20261227-072128-approval-covers-reviewed-arguments.md)). If the summary has no `reviewed_argument_names`, only the names in `params_pattern` are reviewed.
 
 `Cache.Match` owns candidate ranking and selection in `internal/extproc/approval`. It uses the ExtProc-local `selectBest` ranker after the shared package performs individual pattern matches. The ranker selects the most specific record (exact tool, more constrained parameters, fewer wildcards, then later decision time). If candidates remain equal, the ranker MUST select the lexicographically smaller approval ID. Shared match and canonicalization vectors are in `internal/domain/approval/toolpattern/vectors.json`. ExtProc maintains its precedence vectors beside `Cache.Match`.
 

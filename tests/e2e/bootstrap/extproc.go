@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/keepalive"
 
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/approval"
+	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/assessment"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/authorization"
 	extprocconfig "github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/config"
 	"github.com/agentic-identity-broker/agentic-identity-broker/internal/extproc/grantcontext"
@@ -50,6 +51,8 @@ type ExtProcEnvironment struct {
 type ExtProcOptions struct {
 	// GrantContext enables the grant-context resolver with these settings when Enabled.
 	GrantContext extprocconfig.GrantContextConfig
+	// Assessment sets the decision model assessment of tool calls.
+	Assessment extprocconfig.AssessmentConfig
 	// DisableToolApprovals runs OPA without the approval gate.
 	DisableToolApprovals bool
 	ExchangeEndpoint     string
@@ -97,6 +100,7 @@ func NewExtProcEnvironmentWithOptions(brokerBaseURL, clientAssertion, policyPath
 		DefaultDecision:   "deny",
 		EvaluationTimeout: 500 * time.Millisecond,
 		MaxBodySize:       1024 * 1024,
+		Assessment:        options.Assessment,
 	}
 	cfg.ToolApprovals = extprocconfig.ToolApprovalsConfig{
 		Enabled:                true,
@@ -157,7 +161,13 @@ func NewExtProcEnvironmentWithOptions(brokerBaseURL, clientAssertion, policyPath
 			return nil, fmt.Errorf("initialize ExtProc approval client: %w", err)
 		}
 		approvalCache = approval.NewCache(cfg.ToolApprovals.ApprovalCacheIdleTTL, cfg.ToolApprovals.MaxStaleness, logger)
-		svc = extprocserver.NewServerWithApprovalGate(cfg, exchangePort, authorizer, approval.NewGate(approvalCache, approvalClient, logger), logger)
+		gate := approval.NewGate(approvalCache, approvalClient, logger)
+		assessor, err := assessment.NewAssessor(context.Background(), cfg, logger)
+		if err != nil {
+			environment.Close()
+			return nil, fmt.Errorf("initialize ExtProc assessor: %w", err)
+		}
+		svc = extprocserver.NewServerWithApprovalGate(cfg, exchangePort, authorizer, gate, logger).WithAssessment(assessor, gate)
 	} else {
 		svc = extprocserver.NewServerWithAuthorizer(cfg, exchangePort, authorizer, logger)
 	}
