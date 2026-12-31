@@ -201,7 +201,7 @@ Error status: whether the span can end with status `Error`.
 | [`storage.update.user_grant`](#storageupdateuser_grant) | Client | `storage` | Yes | Updates the validity and the granted permission sets of a user grant, in a transaction that also checks that the permission sets exist. |
 | [`tokenexchange.access_evaluation`](#tokenexchangeaccess_evaluation) | Internal | `tokenexchange` | Yes | Answers an AuthZEN access evaluation request, such as one from ExtProc's grant context. It checks whether the user's grant lets the agent access the requested resource, and does not issue a token. |
 | [`tokenexchange.exchange`](#tokenexchangeexchange) | Internal | `tokenexchange` | Yes | RFC 8693 token exchange request in the broker. |
-| [`tokenexchange.get_valid_access_token`](#tokenexchangeget_valid_access_token) | Internal | `tokenexchange` | No | Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead. |
+| [`tokenexchange.get_valid_access_token`](#tokenexchangeget_valid_access_token) | Internal | `tokenexchange` | No | Returns the access token of the session. Refreshes it when it has expired. When it expires within the refresh lookahead, starts a background refresh and waits for it for at most `token_refresh.exchange_wait`. |
 | [`tokenexchange.impersonation`](#tokenexchangeimpersonation) | Internal | `tokenexchange` | Yes | RFC 8693 impersonation request in the broker. |
 | [`tokenexchange.impersonation.opa_evaluate`](#tokenexchangeimpersonationopa_evaluate) | Internal | `tokenexchange` | Yes | Evaluates one impersonation rule's OPA decision on the policy revision the request read before its first rule. An explicit deny lets later rules run; an invalid decision, an error, a timeout or a cancellation stops the request. |
 | [`tokenexchange.resolve_agent_grant`](#tokenexchangeresolve_agent_grant) | Internal | `tokenexchange` | Yes | Checks an agent subject's own grant, its staleness, the coverage of the requested service, the agent's account link and the linked account's ceiling, without reading a credential. |
@@ -223,6 +223,7 @@ Error status: whether the span can end with status `Error`.
 | [`oauth2session.proactive_refresh.dropped`](#oauth2sessionproactive_refreshdropped) | Int64Counter | `{refresh}` | `oauth2session` | Background session refreshes dropped because the pool is full |
 | [`oauth2session.proactive_refresh.failed`](#oauth2sessionproactive_refreshfailed) | Int64Counter | `{refresh}` | `oauth2session` | Admitted background session refreshes that failed |
 | [`oauth2session.proactive_refresh.triggered`](#oauth2sessionproactive_refreshtriggered) | Int64Counter | `{refresh}` | `oauth2session` | Background session refreshes admitted to the pool |
+| [`oauth2session.proactive_refresh.wait_expired`](#oauth2sessionproactive_refreshwait_expired) | Int64Counter | `{exchange}` | `oauth2session` | Token exchanges that returned the current token because the exchange wait ran out |
 | [`oauth2session.sessions`](#oauth2sessionsessions) | Int64ObservableGauge | `{session}` | `oauth2session` | Stored third-party sessions by service, access-token expiry class and refreshability |
 | [`oauth2session.sweep.duration`](#oauth2sessionsweepduration) | Float64Histogram | `s` | `oauth2session` | Duration of admin session sweep requests by outcome |
 | [`oauth2session.sweep.failed`](#oauth2sessionsweepfailed) | Int64Counter | `{refresh}` | `oauth2session` | Admin sweep candidates that could not be refreshed |
@@ -2496,7 +2497,7 @@ Started in `internal/adapters/http/enduser/oauth2_token.go`.
 
 ### tokenexchange.get_valid_access_token
 
-Returns the access token of the session. Refreshes it during the request when it has expired, and starts a background refresh when it expires within the refresh lookahead.
+Returns the access token of the session. Refreshes it when it has expired. When it expires within the refresh lookahead, starts a background refresh and waits for it for at most `token_refresh.exchange_wait`.
 
 Started in `internal/domain/tokenexchange/service.go`.
 
@@ -2667,6 +2668,15 @@ Created in `internal/domain/oauth2session/background_refresh.go`.
 | `triggered_by` | `background` |
 
 ### oauth2session.proactive_refresh.triggered
+
+Created in `internal/domain/oauth2session/background_refresh.go`.
+
+| Attribute | Values |
+|---|---|
+| `service_id` | any `string` |
+| `triggered_by` | `background` |
+
+### oauth2session.proactive_refresh.wait_expired
 
 Created in `internal/domain/oauth2session/background_refresh.go`.
 

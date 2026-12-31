@@ -235,7 +235,8 @@ var _ = Describe("Third-Party Session Reliability", func() {
 		resp, body := exchange()
 		Expect(resp).To(matchers.HaveStatusCode(http.StatusOK))
 		Expect(body["access_token"]).To(Equal("string-expiry-access"))
-		Expect(body["expires_in"]).To(BeNumerically("~", 3600, 2))
+		// The refreshed one-hour lifetime minus the 5-minute refresh lookahead (spec 029 FR-016).
+		Expect(body["expires_in"]).To(BeNumerically("~", 3300, 2))
 		session, err := testStorage.UserSessions().FindByPrincipalAndService(ctx, id.Principal(principal), githubID)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(session.AccessTokenExpiresAt).NotTo(BeNil())

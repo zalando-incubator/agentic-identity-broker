@@ -2,7 +2,7 @@
 
 ## How refresh works
 
-If the access token is still valid, the broker returns it without waiting for a provider response, unless the provider has already rejected the session's refresh token. A recorded rejection refuses the exchange with `invalid_grant` even before the access token expires. If the access token is close to expiry, the broker attempts a background refresh without delaying the exchange.
+If the access token is still valid, the broker returns it without waiting for a provider response, unless the provider has already rejected the session's refresh token. A recorded rejection refuses the exchange with `invalid_grant` even before the access token expires. If the access token expires within `token_refresh.lookahead_duration`, the exchange refreshes it and waits up to `token_refresh.exchange_wait` for the new token. When the wait runs out, it returns the current token and the refresh finishes in the background.
 
 If the access token has expired, the exchange waits for an on-demand refresh before responding. If the refresh succeeds, the broker updates the existing session and returns the new token. An absent refresh token, or one the provider has already rejected, requires the user to reconnect. A provider response with 4xx `invalid_grant` (other than `429`) also requires reconnection, and the broker records it as a rejection. Other provider errors, including `429` and `5xx`, return `server_error` without requiring user reconnection. The broker does not return the expired access token as a fallback.
 
@@ -172,8 +172,9 @@ If metrics are enabled, use the exported OpenTelemetry instruments. The broker d
 | `oauth2session.proactive_refresh.triggered{service_id}` | Counter | Background refresh attempts accepted during token exchange. |
 | `oauth2session.proactive_refresh.dropped` | Counter | Background refresh attempts dropped under load. |
 | `oauth2session.proactive_refresh.failed{service_id, failure_detail}` | Counter | Accepted background refresh attempts that failed, with the same `failure_detail` codes. |
+| `oauth2session.proactive_refresh.wait_expired{service_id}` | Counter | Token exchanges that returned the current token because `token_refresh.exchange_wait` ran out before the refresh finished. |
 
-Earlier releases export these instruments under Prometheus-style names: `oauth2_sessions`, `session_sweep_duration_seconds`, `session_sweep_refreshed_total`, `session_sweep_skipped_total`, `session_sweep_failed_total`, `proactive_refresh_triggered_total`, `proactive_refresh_dropped_total`, and `proactive_refresh_failed_total`, in the order of the table. A broker exports one name or the other, never both.
+Earlier releases export these instruments under Prometheus-style names: `oauth2_sessions`, `session_sweep_duration_seconds`, `session_sweep_refreshed_total`, `session_sweep_skipped_total`, `session_sweep_failed_total`, `proactive_refresh_triggered_total`, `proactive_refresh_dropped_total`, and `proactive_refresh_failed_total`, in the order of the table. `oauth2session.proactive_refresh.wait_expired` has no earlier name. A broker exports one name or the other, never both.
 
 `service_id` is the service's canonical ID when one is set, otherwise its UUID. Canonical IDs are unique and never look like UUIDs, so each value names one service. Earlier releases reported the UUID for every service. Setting or changing a canonical ID starts new series for that service, so a query whose window spans the change sees both values. The counters look the canonical ID up when they record, and the gauge once per export; both use the UUID if that read fails. Logs keep the UUID in `service_id`.
 

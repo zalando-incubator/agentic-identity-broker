@@ -62,7 +62,7 @@ func incrementalAuthorizationSchema(t *testing.T, compiler *jsonschema.Compiler,
 
 func TestIncrementalAuthorizationRevisionContract(t *testing.T) {
 	document, compiler := incrementalAuthorizationContract(t)
-	assert.Equal(t, "3.3.1", document["info"].(map[string]any)["version"])
+	assert.Equal(t, "3.3.2", document["info"].(map[string]any)["version"])
 	paths := document["paths"].(map[string]any)
 	token := paths["/oauth2/token"].(map[string]any)["post"].(map[string]any)
 	schema := incrementalAuthorizationSchema(t, compiler, "OAuth2Error")
@@ -90,7 +90,7 @@ func TestIncrementalAuthorizationRevisionContract(t *testing.T) {
 func TestAgentIconsRevisionContract(t *testing.T) {
 	document, _ := incrementalAuthorizationContract(t)
 	info := document["info"].(map[string]any)
-	assert.Equal(t, "3.3.1", info["version"])
+	assert.Equal(t, "3.3.2", info["version"])
 	assert.Contains(t, info["description"], "Agent Icons (End-User API 3.2.0)")
 	assert.Contains(t, info["description"], "Granted Capabilities (End-User API 2.3.0)")
 	assert.Contains(t, info["description"], "context.granted_capabilities")

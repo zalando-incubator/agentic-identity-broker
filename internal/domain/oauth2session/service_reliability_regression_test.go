@@ -195,7 +195,10 @@ func TestListUserSessions_ExcludesSpentAccessOnlyConnectionsFromActiveServices(t
 // 013 US1-S7 from specs/013-token-exchange/spec.md.
 func TestGetValidAccessToken_RefreshesNearExpiryAccessTokenInBackground(t *testing.T) {
 	ctx := context.Background()
-	service, _, sessions, _, _, providers := setupServiceWithConfig(t, nil)
+	// A zero exchange wait keeps the background refresh (spec 029 FR-002); exchange_wait_test.go covers the wait.
+	service, _, sessions, _, _, providers := setupServiceWithConfig(t, func(config *oauth2session.Config) {
+		config.RefreshExchangeWait = 0
+	})
 	serviceID := id.NewServiceID()
 	principal := id.Principal("user@example.com")
 

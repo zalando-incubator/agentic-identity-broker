@@ -15,6 +15,7 @@ There is no Prometheus registry, no `/metrics` endpoint, and no `/health` counte
 | `oauth2session.proactive_refresh.triggered` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | A background refresh is accepted into the pool (slot acquired). |
 | `oauth2session.proactive_refresh.dropped` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | A background refresh is rejected because every slot is busy. |
 | `oauth2session.proactive_refresh.failed` | `Int64Counter` | `oauth2session` | `triggered_by="background"` | An accepted background refresh ends in an error, excluding "session deleted" (a no-op) and "not due" (already refreshed). |
+| `oauth2session.proactive_refresh.wait_expired` | `Int64Counter` | `oauth2session` | `triggered_by="background"`, `service_id` | An exchange returns the current token because `token_refresh.exchange_wait` ran out before the admitted refresh finished (amendment 2026-12-09). The refresh continues and is counted as usual. |
 | `oauth2session.sweep.refreshed` | `Int64Counter` | `oauth2session` | `triggered_by="sweep"` | A non-dry-run sweep commits a refreshed session. |
 | `oauth2session.sweep.failed` | `Int64Counter` | `oauth2session` | `triggered_by="sweep"` | A non-dry-run sweep classifies a candidate as `failed`. |
 
@@ -26,7 +27,8 @@ There is no Prometheus registry, no `/metrics` endpoint, and no `/health` counte
   principal are **never** metric attributes.
   *Superseded by [053 User Story 4](../../053-session-auto-refresh/spec.md): the triggered,
   refreshed, and failed counters also carry `service_id`, and the failed counters carry
-  `failure_detail`. `session_id` and principal remain excluded.*
+  `failure_detail`. `session_id` and principal remain excluded.* The wait-expired counter (amendment
+  2026-12-09) carries `service_id` too, from the service that the exchange has already read.
 - Not counted: deduplicated submissions (key already in flight), submissions after `Close`, and any
   dry-run outcome.
 - Instruments are created once per constructor. They are not created per request.
