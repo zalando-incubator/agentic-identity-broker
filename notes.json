@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 441
+    "investigation_after": 453
   },
   "issues": [
     {
@@ -366,12 +366,6 @@
       "note": "Read current project and maintainer analyzer-doc convention proposal. #676 already supplies plugin and errortext; no duplicate implementation or reply to policy discussion. Continue remaining subissues."
     },
     {
-      "number": 661,
-      "state": "deferred",
-      "updated_at": "2026-12-19",
-      "note": "Active external #764 migrates guards with fixture parity, append/reassignment/closure negatives and builder invariants; read body/diff, submitted enhancement label. No duplicate fix or repeated comment."
-    },
-    {
       "number": 662,
       "state": "commented",
       "updated_at": "2026-12-14",
@@ -382,12 +376,6 @@
       "state": "deferred",
       "updated_at": "2026-12-14",
       "note": "Revised issue settles independent exchange OPA engine, bundles-only data and shared GrantResolver decision; draft #726 active. Earlier scope/data questions answered in requirements. No duplicate fix or policy comment."
-    },
-    {
-      "number": 473,
-      "state": "commented",
-      "updated_at": "2026-12-14",
-      "note": "Revised issue now explicitly requires account/link-version invalidation, authoritative request-time ceiling and stale-grant checks, shared GrantResolver and approval rejection. Prior cache guidance should use this settled contract; no machine implementation."
     },
     {
       "number": 663,
@@ -450,12 +438,6 @@
       "note": "Static review confirms Encrypt/Decrypt context, integrity and generic mappings interpolate SDK Error(). Candidate: normalize typed SDK messages once, preserve wrapped cause and classification. No crypto behavior/log changes or reproduction. Deferred at eight live drafts."
     },
     {
-      "number": 712,
-      "state": "commented",
-      "updated_at": "2026-12-17",
-      "note": "Posted two-string correction scope and stronger path-plus-colon regression assertions, including indexed impersonation client-assertion path. Preserve role restriction/normalization; no new error category needed. Deferred implementation at eight live drafts."
-    },
-    {
       "number": 713,
       "state": "deferred",
       "updated_at": "2026-12-17",
@@ -498,18 +480,6 @@
       "note": "Only checksum/config remains; #62 auto-closed unmerged. Posted independent one-key checksum tests and external-secret/rotation boundary. Helm lint/existing race tests pass, not key rollout. Maintenance-only candidate."
     },
     {
-      "number": 289,
-      "state": "resolution_recommended",
-      "updated_at": "2026-12-19",
-      "note": "Submitted closure recommendation from current routes/shared GrantResolver/accepted ADR048. #292 closed unmerged, not proof. Preserve #441 compatibility and #462 provenance; HTTP/domain/ExtProc race tests pass, E2E inspected only."
-    },
-    {
-      "number": 427,
-      "state": "resolution_recommended",
-      "updated_at": "2026-12-19",
-      "note": "Submitted closure against final Admin-only decision and accepted metadata contract; main implements shared model/handlers/migrations051/052. Preserve #581 and future selectors/ExtProc scope; domain/Admin race tests pass, no PostgreSQL/E2E rerun."
-    },
-    {
       "number": 188,
       "state": "commented",
       "updated_at": "2026-12-19",
@@ -532,25 +502,33 @@
       "state": "deferred",
       "updated_at": "2026-12-19",
       "note": "Read settled Dec13 client-change/cache/legacy decision; active external #618 owns fix. No duplicate implementation, token/provider request or repeated comment."
+    },
+    {
+      "number": 712,
+      "state": "commented",
+      "updated_at": "2027-01-01",
+      "note": "Draft separator fix submitted on repo-assist/fix-issue-712-trust-anchor-separators-20270101. Two red assertions; fmt/check/app race/build pass, telemetry unchanged. verify exits137 at root govulncheck. Verify published PR and repair provisional January review URL next run."
+    },
+    {
+      "number": 452,
+      "state": "commented",
+      "updated_at": "2027-01-01",
+      "note": "Posted current production-project exclusion vs Storybook/default API resolution boundary; coordinate #714/#805. Manifest remains TS6 without native alias. No registry/install/timing/frontend validation; preserve recommended lint and ignores."
+    },
+    {
+      "number": 453,
+      "state": "deferred",
+      "updated_at": "2027-01-01",
+      "note": "Read release-triggered native API cutover criteria; no shipped upstream integration verified. Keep separate from #452 side-by-side compiler setup; no alias removal or duplicate guidance."
+    },
+    {
+      "number": 829,
+      "state": "awaiting_approval",
+      "updated_at": "2027-01-01",
+      "note": "OSV Dec31:54 findings/15 packages. #833 already updates exporters; posted npm patch matrix, glob15 major requirement and html-minifier-terser6/7 no-fixed rows. No duplicate partial fix/suppression/local rescan; maintainer scope needed."
     }
   ],
   "fixes": [
-    {
-      "issue": 416,
-      "pr": 432,
-      "branch": "repo-assist/fix-issue-416-broker-access-denied-d7b29c16dd0ed650",
-      "status": "blocked",
-      "updated_at": "2026-11-20",
-      "note": "Head 44269352 unchanged and dirty. Prior oversized publication remains blocked; no repeat push/history rewrite. Current head external pipeline passes, not merge validation. Approved maintainer integration path still needed."
-    },
-    {
-      "issue": 386,
-      "pr": 456,
-      "branch": "repo-assist/fix-issue-386-bounded-log-paths-2026-11-10-841036099b11d1f8",
-      "status": "open",
-      "updated_at": "2026-11-12",
-      "note": "Published follow-up head 299e5f5: read both checks/statuses; DCO and pipeline/unit/integration/all E2E pass. Removes stale CI follow-up; draft awaits maintainer review."
-    },
     {
       "issue": 647,
       "pr": 665,
@@ -590,6 +568,22 @@
       "status": "open",
       "updated_at": "2026-12-17",
       "note": "Verified live draft #759 at355224fb; both check/status channels show code/test pipelines pass. Missing classification and approvals remain. No duplicate fix or push."
+    },
+    {
+      "issue": 712,
+      "pr": null,
+      "branch": "repo-assist/fix-issue-712-trust-anchor-separators-20270101",
+      "status": "open",
+      "updated_at": "2027-01-01",
+      "note": "Commit3da457e3; draft submitted for publication. Diagnostics-only fix with indexed normalization regressions. fmt/check/app race/build pass; telemetry unchanged; verify137 at govulncheck. Confirm actual PR/head and January link next run."
+    },
+    {
+      "issue": 829,
+      "pr": 833,
+      "branch": null,
+      "status": "blocked",
+      "updated_at": "2027-01-01",
+      "note": "Existing external #833 covers OTel1.48/0.24 exporter bumps. Full scan fix deferred: html-minifier-terser has no listed patch, glob needs major15. Commented version/advisory matrix; do not duplicate or suppress. Fresh scanner not run."
     }
   ],
   "checks": [
@@ -600,27 +594,9 @@
       "follow_up": null
     },
     {
-      "area": "docs",
-      "checked_at": "2026-12-17",
-      "result": "#493 example pages are absent on main. Submitted mapping comment to bind none-declared to its own scenario. #711 has a new contributor offer; left their documentation work untouched.",
-      "follow_up": null
-    },
-    {
-      "area": "ci",
-      "checked_at": "2026-12-17",
-      "result": "just verify reruns static checks/gosec successfully, then exits137 during root govulncheck. Earlier standalone runner scan fully passes. Later full-gate stages not reached; no full verification or cause of termination claimed.",
-      "follow_up": null
-    },
-    {
       "area": "tooling",
       "checked_at": "2026-12-17",
       "result": "#760: os.OpenRoot bounds document reads to selected repository; relative contract paths passed to Root.ReadFile. No suppression, dependency, API or crypto change. just fmt/check and live main OpenAPI-route comparison pass; 117 intentional violations rejected.",
-      "follow_up": null
-    },
-    {
-      "area": "build",
-      "checked_at": "2026-12-17",
-      "result": "just build and git diff --check pass. Commit1145805c changes only two openapiroutes files; clean tree. No internal/cmd edits, so telemetry regeneration not required.",
       "follow_up": null
     },
     {
@@ -630,40 +606,58 @@
       "follow_up": null
     },
     {
-      "area": "code",
-      "checked_at": "2026-12-19",
-      "result": "Investigated unaddressed #289 and revisited #427: current accepted baselines support closure; preserve follow-up contracts. #188 has activity API but only grant-revoked projection; remaining timeline/ingestion open. No source changes.",
-      "follow_up": "Resume oldest unaddressed backlog after #289; retain #314/#533/#712 fix candidates."
+      "area": "dependencies",
+      "checked_at": "2027-01-01",
+      "result": "Task0 failed-run logs identify OSV54 findings; existing #833 covers exporter updates. Posted npm patch/no-fix/major-version assessment on #829. No new suppression, dependency edit or local scan.",
+      "follow_up": "Recheck after #833; maintainer decisions for html-minifier-terser and glob15."
     },
     {
-      "area": "hygiene",
-      "checked_at": "2026-12-19",
-      "result": "All142 open issues and all27 open PRs have labels. Task1 substituted Task2. Reread monthly body/comments and80 action threads; no checked boxes/new acknowledgement. Submitted two closure recommendations; no new PR in maintenance-only mode.",
+      "area": "ci",
+      "checked_at": "2027-01-01",
+      "result": "just check passes. just verify passes static stage and gosec, exits137 during root govulncheck. Later gates not reached; no full-gate/security pass or cause of termination claimed.",
       "follow_up": null
     },
     {
+      "area": "build",
+      "checked_at": "2027-01-01",
+      "result": "just fmt/build and git diff --check pass. Commit3da457e3 changes exactly builder.go and builder_test.go; clean tree. just telemetry-doc unchanged.",
+      "follow_up": null
+    },
+    {
+      "area": "code",
+      "checked_at": "2027-01-01",
+      "result": "#712: two diagnostic separators, no validation change. Token-exchange/indexed impersonation path assertions failed before implementation. #452 source/comment assessment; #453 release trigger remains unverified.",
+      "follow_up": "Resume after #453; retain coordinated #314/#533 candidates."
+    },
+    {
+      "area": "docs",
+      "checked_at": "2027-01-01",
+      "result": "Task7 confirms #648 still documents unsupported empty-object/array POST revocation and204. Existing DELETE-only investigation remains applicable; no duplicate comment, contract behavior change or docs PR.",
+      "follow_up": "Focused #648 correction with rejected-POST grant-preservation regressions."
+    },
+    {
+      "area": "tests",
+      "checked_at": "2027-01-01",
+      "result": "Uncached just test override with race passes internal/app after both separator tests failed red. Added indexed impersonation anchor case. No E2E/full-gate success claimed.",
+      "follow_up": null
+    },
+    {
+      "area": "hygiene",
+      "checked_at": "2027-01-01",
+      "result": "Reread December checklist/comments and81 targets with threads. Removed closed #289/#427/#473/#661 and PR420/432/456; no new checkbox/human acknowledgement. Submitted January summary and December archive.",
+      "follow_up": "Confirm draft712 publication and repair January provisional PR review URL."
+    },
+    {
       "area": "release",
-      "checked_at": "2026-12-19",
-      "result": "Latest release v0.2.41 published December18. Investigation-only maintenance run adds no product changes or release proposal.",
+      "checked_at": "2027-01-01",
+      "result": "Latest release v0.2.61 published Dec30. Diagnostics-only two-string patch does not warrant a release proposal.",
       "follow_up": null
     },
     {
       "area": "repo_assist_prs",
-      "checked_at": "2026-12-19",
-      "result": "Eight drafts: read both checks/statuses and all feedback; reported code/test pipelines pass. #432/#456 dirty under integration holds. #420/#734/#750/#758/#759 lack required classification outside allowlist; approvals pending. No push.",
-      "follow_up": "Maintainer classification/review and approved integration paths remain."
-    },
-    {
-      "area": "dependencies",
-      "checked_at": "2026-12-19",
-      "result": "#431 migration seam remains Fosite0.49/go-jose3.0.5; current exceptions Jan31. Posted direct-request/JWX/GrantScope/transaction characterization plan; no fork/scanner compatibility claim.",
-      "follow_up": "Maintainer migration approval and dependency-graph/security verification."
-    },
-    {
-      "area": "tests",
-      "checked_at": "2026-12-19",
-      "result": "Uncached just test override with race passes oauth2server, ExtProc authorization, grantcontext and server. Existing baseline only; no code edit, PostgreSQL/E2E rerun or full-gate claim.",
-      "follow_up": "Preserve auth/replay and enabled/disabled wire contracts during #431/#441."
+      "checked_at": "2027-01-01",
+      "result": "Five existing drafts665/734/750/758/759 from live inventory; one new draft712 submitted within limit3. No fresh validation-state claim or existing branch update. Closed432/456 integration holds retired.",
+      "follow_up": null
     }
   ],
   "completed_actions": [
@@ -682,11 +676,6 @@
   ],
   "priorities": [
     {
-      "task": 6,
-      "item": "Respect #432 approved-integration blocker",
-      "note": "Existing conflict/publication budget blocker persists. Do not repeat oversized pushes or rewrite history; maintainer-approved integration path needed. Closed #461 is no longer actionable."
-    },
-    {
       "task": 3,
       "item": "Implement #314 with authentication provenance",
       "note": "Current form-only gate and downstream/proxy method provenance need coordinated change and all-mode tests. Preserve public/CIMD/RFC8693 behavior and local Basic challenges. No incomplete form-normalization patch."
@@ -698,18 +687,13 @@
     },
     {
       "task": 6,
-      "item": "Integrate remaining PR conflicts within publication limits",
-      "note": "#424/#433/#448 closed unmerged; do not revive. #432 retains publication hold; #456 still needs approved integration. Preserve append-only history."
-    },
-    {
-      "task": 3,
-      "item": "Fix #712 diagnostic separators when capacity permits",
-      "note": "Two builder strings; assert config path and colon in unit/E2E, cover indexed impersonation client_assertion path. Preserve normalized issuer/role semantics. #702 SDK normalization is a separate concern."
+      "item": "Confirm #712 publication and January summary link",
+      "note": "Find draft at branch repo-assist/fix-issue-712-trust-anchor-separators-20270101; record PR/head, repair provisional aw_fix712 review URL in January summary. Read both check/status channels before validation claims."
     },
     {
       "task": 2,
-      "item": "Resume oldest unaddressed backlog after #441",
-      "note": "#431/#441 migration guidance submitted; #388/#661 owned by active external PRs. Preserve #432/#456 integration holds and #314/#533/#712 candidates."
+      "item": "Resume oldest unaddressed backlog after #453",
+      "note": "#452 source guidance submitted; #453 requires shipped native support verification. Retire closed432/456 integration holds; preserve coordinated314/533 and DELETE-only648 candidates."
     }
   ]
 }
