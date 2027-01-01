@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 478
+    "investigation_after": 514
   },
   "issues": [
     {
@@ -354,12 +354,6 @@
       "note": "Recommended documenting existing nested wire to preserve SPA translation; asked versioned camelCase vs current-wire policy. Raw JSON/schema tests needed: success decodes own DTO, icon test checks item not envelope. Coordinate #650; baseline race suites pass."
     },
     {
-      "number": 648,
-      "state": "commented",
-      "updated_at": "2026-12-09",
-      "note": "Recommended DELETE-only revocation contract per FR-014/spec022. Remove all POST empty-object/array revoke claims and 204; test rejected POST preserves grant, retain cleanup/audit semantics. SPA POST204 branch not server evidence. Maintenance-only candidate."
-    },
-    {
       "number": 652,
       "state": "deferred",
       "updated_at": "2026-12-10",
@@ -568,6 +562,18 @@
       "state": "deferred",
       "updated_at": "2027-01-01",
       "note": "Submitted enhancement label; active external805 owns ESLint gate. No duplicate implementation."
+    },
+    {
+      "number": 648,
+      "state": "commented",
+      "updated_at": "2027-01-01",
+      "note": "Submitted DELETE-only OpenAPI draft on recorded branch; minProperties1, parsed-contract and POST-preservation regressions. Red contract test; fmt/check/race/build pass, telemetry unchanged. verify137 root govulncheck. Confirm publication and repair provisional monthly review URL."
+    },
+    {
+      "number": 514,
+      "state": "commented",
+      "updated_at": "2027-01-01",
+      "note": "Posted Dec30 main CI measurement:51m56s successful job intervals,12m54s unit,8m01s tool steps; not billing. Separated13m queue from13m14s classifier-to-gate. Current job set differs from November; broad code gate persists. Prioritize515 then516, no measured optimization."
     }
   ],
   "fixes": [
@@ -626,6 +632,14 @@
       "status": "blocked",
       "updated_at": "2027-01-01",
       "note": "Existing external #833 covers OTel1.48/0.24 exporter bumps. Full scan fix deferred: html-minifier-terser has no listed patch, glob needs major15. Commented version/advisory matrix; do not duplicate or suppress. Fresh scanner not run."
+    },
+    {
+      "issue": 648,
+      "pr": null,
+      "branch": "repo-assist/fix-issue-648-delete-only-revocation-20270101",
+      "status": "open",
+      "updated_at": "2027-01-01",
+      "note": "Committed7f1a20ea; draft intent uses aw_fix648, publication pending. Three files only:OpenAPI, handler lifecycle regressions and parsed-contract test. fmt/check/focused race/build pass; telemetry unchanged; verify137 root govulncheck. No runtime/dependency change. Confirm live PR next run."
     }
   ],
   "checks": [
@@ -642,24 +656,6 @@
       "follow_up": null
     },
     {
-      "area": "ci",
-      "checked_at": "2027-01-01",
-      "result": "just check passes. just verify passes static stage and gosec, exits137 during root govulncheck. Later gates not reached; no full-gate/security pass or cause of termination claimed.",
-      "follow_up": null
-    },
-    {
-      "area": "build",
-      "checked_at": "2027-01-01",
-      "result": "just fmt/build and git diff --check pass. Commit3da457e3 changes exactly builder.go and builder_test.go; clean tree. just telemetry-doc unchanged.",
-      "follow_up": null
-    },
-    {
-      "area": "docs",
-      "checked_at": "2027-01-01",
-      "result": "Task7 confirms #648 still documents unsupported empty-object/array POST revocation and204. Existing DELETE-only investigation remains applicable; no duplicate comment, contract behavior change or docs PR.",
-      "follow_up": "Focused #648 correction with rejected-POST grant-preservation regressions."
-    },
-    {
       "area": "dependencies",
       "checked_at": "2027-01-01",
       "result": "January1 run53156404492 repeats OSV54/15 findings;833 exporter diff remains active, prior829 guidance still applies. No duplicate comment, suppression, dependency edit or local scan.",
@@ -672,24 +668,6 @@
       "follow_up": "Compare request counts/durations over full keep-alive interval after680."
     },
     {
-      "area": "tests",
-      "checked_at": "2027-01-01",
-      "result": "Uncached race TestSessionSweep* on main passes (5.376s package time), including agent removal, stale-grant retention, replacement and page rereads. No changes or PR-branch validation.",
-      "follow_up": null
-    },
-    {
-      "area": "code",
-      "checked_at": "2027-01-01",
-      "result": "Task2 reached478: phase1 present, active780 owns signing/client-credentials; posted accepted on-demand/human-only background boundary. No implementation changes.",
-      "follow_up": "Resume oldest unaddressed backlog after478; preserve314/533 candidates."
-    },
-    {
-      "area": "hygiene",
-      "checked_at": "2027-01-01",
-      "result": "Reread January834/checklist and75 live targets with comment threads; none closed or newly acknowledged. Confirmed835 publication; summary repair submitted. Five unlabelled issues categorized.",
-      "follow_up": null
-    },
-    {
       "area": "repo_assist_prs",
       "checked_at": "2027-01-01",
       "result": "Verified live draft835 c7dc8391 and actual suffixed branch. Both channels: CI/test pipelines pass; classification failure and2 approvals pending. Six drafts open; no new PR/push.",
@@ -700,6 +678,42 @@
       "checked_at": "2027-01-01",
       "result": "Latest v0.2.61 remains Dec30. Triage/investigation-only run makes no release proposal.",
       "follow_up": null
+    },
+    {
+      "area": "tests",
+      "checked_at": "2027-01-01",
+      "result": "648 contract test fails before correction on POST204/revoke example/empty-object acceptance, passes after. Uncached race consent-domain/handler suites and TestOpenAPI* pass. Four rejected POST cases preserve existing grant. Existing DELETE coverage retained.",
+      "follow_up": null
+    },
+    {
+      "area": "docs",
+      "checked_at": "2027-01-01",
+      "result": "648 removes unsupported POST revocation claims, including DELETE fallback and both schema descriptions; request minProperties1 reflects implementation. Both OpenAPI documents validate and route comparison passes. No runtime/API version change.",
+      "follow_up": null
+    },
+    {
+      "area": "build",
+      "checked_at": "2027-01-01",
+      "result": "just fmt/check/build and git diff --check pass; telemetry generation unchanged. Commit7f1a20ea contains exactly3 intended files; clean tree.",
+      "follow_up": null
+    },
+    {
+      "area": "ci",
+      "checked_at": "2027-01-01",
+      "result": "just verify passes static checks and gosec(0 issues), exits137 at root govulncheck. Later gates not reached.514 measurement posted:main52723232787 sums51m56s successful job intervals and8m01s tool-install steps; not billed usage or speedup.",
+      "follow_up": "515 path scoping first, then516 per-job setup; compare matched events/cache/job sets."
+    },
+    {
+      "area": "code",
+      "checked_at": "2027-01-01",
+      "result": "Task2 reached514 after checking496/500/501:no new human activity, prior blockers remain.514 has no prior substantive reply; inspected ci.yml and live main jobs, posted current measurements and concrete ordering. No workflow change.",
+      "follow_up": "Resume oldest unaddressed backlog after514; retain314/533 candidates."
+    },
+    {
+      "area": "hygiene",
+      "checked_at": "2027-01-01",
+      "result": "Reread January834 and78 unique previous action/related targets and comment threads; all open, no new human acknowledgements or checked boxes. Six existing Repo Assist drafts remain; one new648 draft intent. Monthly update includes514 and provisional branch-review link.",
+      "follow_up": "Confirm648 publication and replace provisional monthly review URL next run."
     }
   ],
   "completed_actions": [
@@ -729,8 +743,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest unaddressed backlog after #478",
-      "note": "Phase1 present;780 owns475. Keep coordinated314/533 and DELETE-only648 candidates;626 owned by680."
+      "item": "Resume oldest unaddressed backlog after #514",
+      "note": "514 measured current CI and linked515/516 sequencing.648 drafted; confirm publication and repair monthly review URL. Keep coordinated314/533 candidates; preserve maintainer holds."
     }
   ]
 }
