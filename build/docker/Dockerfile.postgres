@@ -1,4 +1,4 @@
 # PostgreSQL image shared by Docker Compose, native local development, and Helm validation.
 # Dependabot keeps the digest current. Keep the major version equal to the Helm chart's
 # postgresql.operator.version; tests/postgrestest checks this.
-FROM postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
