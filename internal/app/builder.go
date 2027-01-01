@@ -737,7 +737,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 	switch oauthCfg.(type) {
 	case *ports.LocalOAuth2Config, *ports.HybridOAuth2Config:
 		if clientAssertionIssuerURI != "" && normalizedIssuerURI(clientAssertionIssuerURI) == normalizedIssuerURI(ov.localIssuerURI) {
-			return nil, fmt.Errorf("token_exchange.client_assertion.issuer_uri must be an external identity provider, not the broker's own issuer (%q); broker-minted tokens must never be accepted as privileged-client assertions", ov.localIssuerURI)
+			return nil, fmt.Errorf("token_exchange.client_assertion.issuer_uri: must be an external identity provider, not the broker's own issuer (%q); broker-minted tokens must never be accepted as privileged-client assertions", ov.localIssuerURI)
 		}
 	}
 
@@ -1430,7 +1430,7 @@ func (b *Builder) Build() (_ *App, buildErr error) {
 				for _, role := range issuer.SignsRoles {
 					if ports.CredentialRole(role) == ports.CredentialRoleClientAssertion &&
 						normalizedIssuerURI(issuer.IssuerURI) == normalizedLocalIssuer {
-						return nil, fmt.Errorf("oauth2_authorization_server.impersonation.rules[%d].trusted_issuers[%d].issuer_uri must be an external identity provider, not the broker's own issuer (%q); broker-minted tokens must never be accepted as privileged-client assertions", i, j, ov.localIssuerURI)
+						return nil, fmt.Errorf("oauth2_authorization_server.impersonation.rules[%d].trusted_issuers[%d].issuer_uri: must be an external identity provider, not the broker's own issuer (%q); broker-minted tokens must never be accepted as privileged-client assertions", i, j, ov.localIssuerURI)
 					}
 				}
 			}

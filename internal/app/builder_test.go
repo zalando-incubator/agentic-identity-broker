@@ -679,7 +679,27 @@ func TestBuilderTokenExchangeExpectedAudience(t *testing.T) {
 			}
 			cfg.TokenExchange.ClientAssertion.IssuerURI = " HTTP://LOCALHOST:8000/ "
 		})
-		require.ErrorContains(t, err, "must be an external identity provider")
+		require.ErrorContains(t, err, "token_exchange.client_assertion.issuer_uri: must be an external identity provider")
+	})
+
+	t.Run("local mode rejects an impersonation client assertion signed by the broker issuer", func(t *testing.T) {
+		_, err := buildAppWithTokenExchange(t, func(cfg *ports.Config) {
+			cfg.TokenExchange.ClientAssertion.IssuerURI = upstream.URL
+			cfg.OAuth2AuthServer = ports.OAuth2AuthServerConfig{
+				Mode:  "local",
+				Local: ports.LocalModeConfig{TokenTTL: time.Hour},
+				Impersonation: &ports.ImpersonationConfig{
+					Rules: []ports.ImpersonationRuleConfig{{
+						Name: "external-client",
+						TrustedIssuers: []ports.TrustedTokenIssuerConfig{
+							{IssuerURI: upstream.URL, SignsRoles: []string{"subject"}},
+							{IssuerURI: " HTTP://LOCALHOST:8000/ ", SignsRoles: []string{"client_assertion"}},
+						},
+					}},
+				},
+			}
+		})
+		require.ErrorContains(t, err, "oauth2_authorization_server.impersonation.rules[0].trusted_issuers[1].issuer_uri: must be an external identity provider")
 	})
 
 	t.Run("wires approval authentication without token exchange service", func(t *testing.T) {
