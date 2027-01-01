@@ -268,6 +268,37 @@ func TestGrantsIntegration_CreateUpdateRevoke(t *testing.T) {
 		assert.Equal(t, before, after)
 	})
 
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{name: "omitted", body: `{}`},
+		{name: "null", body: `{"granted_permission_sets":null}`},
+		{name: "empty_object", body: `{"granted_permission_sets":{}}`},
+		{name: "array", body: `{"granted_permission_sets":[]}`},
+	} {
+		t.Run("reject_post_revocation_"+tc.name, func(t *testing.T) {
+			current, err := grantRepo.FindByPrincipalAndAgent(ctx, id.Principal("alice@example.com"), testAgentID)
+			require.NoError(t, err)
+			require.NotNil(t, current)
+			before := current.Copy()
+
+			req := httptest.NewRequest(http.MethodPost, "/api/consent/agents/"+testAgentID.String()+"/grants", bytes.NewBufferString(tc.body))
+			requestCtx := principal.WithPrincipal(req.Context(), "alice@example.com")
+			rctx := chi.NewRouteContext()
+			rctx.URLParams.Add("agent-id", testAgentID.String())
+			req = req.WithContext(context.WithValue(requestCtx, chi.RouteCtxKey, rctx))
+
+			rr := httptest.NewRecorder()
+			handler.CreateGrant(rr, req)
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			after, err := grantRepo.FindByPrincipalAndAgent(ctx, id.Principal("alice@example.com"), testAgentID)
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+		})
+	}
+
 	// Test 3: Retrieve grants
 	t.Run("get_grants", func(t *testing.T) {
 		agentGrantsHandler := NewGrantsHandler(consentService, slog.Default(), newTestSessionTokenValidator())

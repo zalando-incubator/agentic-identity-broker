@@ -923,12 +923,10 @@ paths:
         - Must be a future date if specified
         - Expired grants are automatically filtered out
 
-        **Revocation (Special Case)**:
+        **Revocation**:
 
-        - Submit empty `granted_permission_sets` object to revoke
-
-        - Returns `204 No Content` on successful revocation
-        - Deletes the grant entirely
+        - Use `DELETE /api/consent/agents/{agent-id}/grants` to revoke all access
+        - POST requires at least one granted permission set; an empty object does not revoke the grant
 
         **Session-Based Consent (FR-029)**:
 
@@ -964,7 +962,6 @@ paths:
 
         - User grants initial access to an agent
         - User updates existing grant (adds/removes services or scopes)
-        - User revokes all access to an agent
         - Redirect to authorization flow continuation URL after consent approval
 
       operationId: createOrUpdateGrant
@@ -1008,10 +1005,6 @@ paths:
                   granted_permission_sets:
                     770e8400-e29b-41d4-a716-446655440002:
                       - 880e8400-e29b-41d4-a716-446655440012
-              revokeGrant:
-                summary: Revoke grant (empty permission sets)
-                value:
-                  granted_permission_sets: {}
       responses:
         "201":
           description: Grant created or updated. When session_token was provided, response includes redirect_url containing the original authorization URL for flow resumption.
@@ -1050,8 +1043,6 @@ paths:
                       created_at: "2025-12-19T10:00:00Z"
                       updated_at: "2025-12-19T10:00:00Z"
                     redirect_url: /oauth2/authorize?client_id=550e8400-e29b-41d4-a716-446655440000&redirect_uri=https%3A%2F%2Fagent.example.com%2Fcb&response_type=code&state=abc123&session_token=SYNTHETIC_JWE
-        "204":
-          description: Grant revoked successfully (empty granted_permission_sets)
         "400":
           description: Bad Request - Expired or invalid session token, or invalid grant data.
           content:
@@ -1104,9 +1095,8 @@ paths:
         sessions (e.g., GitHub, Google) remain active and are NOT terminated by this
         action. Users may manage OAuth2 sessions separately.
 
-        **Idempotency**: Non-idempotent — returns 404 if no grant exists. To silently
-        revoke if a grant exists, use `POST /api/consent/agents/{agent-id}/grants` with
-        an empty `granted_permission_sets` object.
+        **Idempotency**: Returns 404 if no grant exists for the authenticated user and
+        specified agent, including after a successful revocation.
 
         **Security**: Only the grant owner may revoke. The principal is derived from the
         `X-Remote-User` authentication header. Cross-user revocation is not possible —
@@ -5044,7 +5034,7 @@ components:
             "Map of granted permission sets. Keys are permission set UUIDs,
             values are arrays of service UUIDs included in that permission set grant.
 
-            Empty object `{}` is only allowed when revoking (POST endpoint).
+            To revoke the grant, use `DELETE /api/consent/agents/{agent-id}/grants`.
 
             "
           example:
@@ -5083,6 +5073,7 @@ components:
       properties:
         granted_permission_sets:
           type: object
+          minProperties: 1
           additionalProperties:
             type: array
             items:
@@ -5093,11 +5084,9 @@ components:
             set UUIDs, values are arrays of service UUIDs included in each permission set grant.
 
 
-            **Special Case**: Empty object `{}` revokes the grant entirely
-
-            and returns `204 No Content`.
-
-            **Special Case**: Empty array `[]` revokes the grant entirely and returns `204 No Content`.
+            At least one permission set must be granted. Empty objects and arrays
+            are rejected without changing an existing grant. To revoke all access,
+            use `DELETE /api/consent/agents/{agent-id}/grants`.
 
             **Validation**:
 
