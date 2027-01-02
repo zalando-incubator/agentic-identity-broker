@@ -63,13 +63,15 @@ func decodeCredentialFilesMap(raw any, source string) (map[string]ports.Credenti
 	return bindings, nil
 }
 
-func (l *Loader) decodeCredentialFilesYAML(data []byte) (map[string]ports.CredentialFileBinding, error) {
+func (l *Loader) decodeCredentialFilesYAML(data []byte, path string) (map[string]ports.CredentialFileBinding, error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(data, &document); err != nil {
 		return nil, &domconfig.ConfigError{
 			Field:    "config_file",
+			Value:    path,
 			Expected: "valid YAML syntax",
 			Source:   "yaml",
+			Err:      err,
 		}
 	}
 	if len(document.Content) == 0 {
