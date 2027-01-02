@@ -2,7 +2,7 @@
   "version": 1,
   "cursors": {
     "labelling_after": null,
-    "investigation_after": 514
+    "investigation_after": 703
   },
   "issues": [
     {
@@ -574,6 +574,18 @@
       "state": "commented",
       "updated_at": "2027-01-01",
       "note": "Posted Dec30 main CI measurement:51m56s successful job intervals,12m54s unit,8m01s tool steps; not billing. Separated13m queue from13m14s classifier-to-gate. Current job set differs from November; broad code gate persists. Prioritize515 then516, no measured optimization."
+    },
+    {
+      "number": 700,
+      "state": "awaiting_clarification",
+      "updated_at": "2027-01-02",
+      "note": "Asked approval for human-branch400 invalid_grant uniform non-enumerating errors. Main missing-claim CEL and unknown/malformed Agent remain5xx; agent-subject missing already grant denial. Preserve config/timeouts/repository5xx; exact Feature021 US2 assertions required."
+    },
+    {
+      "number": 703,
+      "state": "commented",
+      "updated_at": "2027-01-02",
+      "note": "Committed3035a6a1 YAML diagnostics fix; draft intent aw_fix703. Nil-value formatting, path/parser cause in credential pre-pass and read-failure category; five files. Red regressions, race config/CLI, fmt/check/build pass; telemetry unchanged. verify fails existing OSV54/15; later gates not reached."
     }
   ],
   "fixes": [
@@ -635,11 +647,19 @@
     },
     {
       "issue": 648,
-      "pr": null,
-      "branch": "repo-assist/fix-issue-648-delete-only-revocation-20270101",
+      "pr": 842,
+      "branch": "repo-assist/fix-issue-648-delete-only-revocation-20270101-77d7b38ea09b7747",
       "status": "open",
-      "updated_at": "2027-01-01",
-      "note": "Committed7f1a20ea; draft intent uses aw_fix648, publication pending. Three files only:OpenAPI, handler lifecycle regressions and parsed-contract test. fmt/check/focused race/build pass; telemetry unchanged; verify137 root govulncheck. No runtime/dependency change. Confirm live PR next run."
+      "updated_at": "2027-01-02",
+      "note": "Live draft842 confirmed at b387f9ec. Both check/status channels show CI/external tests pass; two approvals pending. Repair monthly provisional link; no duplicate fix/push."
+    },
+    {
+      "issue": 703,
+      "pr": null,
+      "branch": "repo-assist/fix-issue-703-yaml-diagnostics-20270102",
+      "status": "open",
+      "updated_at": "2027-01-02",
+      "note": "Commit3035a6a1; draft aw_fix703 to be submitted after memory/reporting. Five focused files; fmt/check/build and race config plus CLI regression pass. verify reaches existing OSV54/15 failure. Confirm publication next run; do not duplicate."
     }
   ],
   "checks": [
@@ -656,34 +676,10 @@
       "follow_up": null
     },
     {
-      "area": "dependencies",
-      "checked_at": "2027-01-01",
-      "result": "January1 run53156404492 repeats OSV54/15 findings;833 exporter diff remains active, prior829 guidance still applies. No duplicate comment, suppression, dependency edit or local scan.",
-      "follow_up": "Await maintainer no-fixed-version and glob-major decisions; recheck after833."
-    },
-    {
       "area": "performance",
       "checked_at": "2027-01-01",
       "result": "Reviewed main sweep expiry-only loop and active680 keep-alive selection/recheck/tests. Posted conditional request-count reduction and measurement acceptance on626; no duplicate optimization or observed speedup.",
       "follow_up": "Compare request counts/durations over full keep-alive interval after680."
-    },
-    {
-      "area": "repo_assist_prs",
-      "checked_at": "2027-01-01",
-      "result": "Verified live draft835 c7dc8391 and actual suffixed branch. Both channels: CI/test pipelines pass; classification failure and2 approvals pending. Six drafts open; no new PR/push.",
-      "follow_up": "Maintainer classification/review needed;835 stays draft."
-    },
-    {
-      "area": "release",
-      "checked_at": "2027-01-01",
-      "result": "Latest v0.2.61 remains Dec30. Triage/investigation-only run makes no release proposal.",
-      "follow_up": null
-    },
-    {
-      "area": "tests",
-      "checked_at": "2027-01-01",
-      "result": "648 contract test fails before correction on POST204/revoke example/empty-object acceptance, passes after. Uncached race consent-domain/handler suites and TestOpenAPI* pass. Four rejected POST cases preserve existing grant. Existing DELETE coverage retained.",
-      "follow_up": null
     },
     {
       "area": "docs",
@@ -692,28 +688,52 @@
       "follow_up": null
     },
     {
+      "area": "dependencies",
+      "checked_at": "2027-01-02",
+      "result": "Task0 logs53156404492 and833 exporter diff confirmed existing54 OSV findings/15 packages. Local verify also reaches same54/15 failure; all gosec/govulncheck scans pass. No duplicate security fix/suppression.",
+      "follow_up": "No-fixed-version html-minifier-terser and glob-major decisions remain on829."
+    },
+    {
+      "area": "tests",
+      "checked_at": "2027-01-02",
+      "result": "703 red nil-value/pre-pass/read-error regressions fail before fix; both complete configuration packages pass uncached race; CLI malformed-config regression passes. Tests cover both credential pre-pass and Viper paths with wrapped parser/read causes.",
+      "follow_up": null
+    },
+    {
       "area": "build",
-      "checked_at": "2027-01-01",
-      "result": "just fmt/check/build and git diff --check pass; telemetry generation unchanged. Commit7f1a20ea contains exactly3 intended files; clean tree.",
+      "checked_at": "2027-01-02",
+      "result": "703 just fmt/check/build pass; telemetry-doc unchanged; git diff --check passes. Commit3035a6a1 exactly5 intended files; clean tree.",
       "follow_up": null
     },
     {
       "area": "ci",
-      "checked_at": "2027-01-01",
-      "result": "just verify passes static checks and gosec(0 issues), exits137 at root govulncheck. Later gates not reached.514 measurement posted:main52723232787 sums51m56s successful job intervals and8m01s tool-install steps; not billed usage or speedup.",
-      "follow_up": "515 path scoping first, then516 per-job setup; compare matched events/cache/job sets."
+      "checked_at": "2027-01-02",
+      "result": "703 just verify passes static checks and all Go security scans, fails OSV on existing54/15 findings. Later test/integration/E2E gates not reached. Initial check timed out building custom linter; full rerun passes.",
+      "follow_up": null
     },
     {
       "area": "code",
-      "checked_at": "2027-01-01",
-      "result": "Task2 reached514 after checking496/500/501:no new human activity, prior blockers remain.514 has no prior substantive reply; inspected ci.yml and live main jobs, posted current measurements and concrete ordering. No workflow change.",
-      "follow_up": "Resume oldest unaddressed backlog after514; retain314/533 candidates."
+      "checked_at": "2027-01-02",
+      "result": "Task2 resumed after514: known comments/holds retained;653–661 closed;691 active843,701 overlaps service work and needs wire-contract choice. Investigated700 human-vs-agent diagnostic split and requested approval.703 confidently fixed. Cursor703.",
+      "follow_up": "Retain314/533 coordinated candidates and maintainer holds."
+    },
+    {
+      "area": "repo_assist_prs",
+      "checked_at": "2027-01-02",
+      "result": "Confirmed842 actual branch/head and both validation channels: CI/external tests pass,2 approvals pending. Seven existing drafts open; one703 intent within new_pr_limit1. No existing branch push.",
+      "follow_up": "Confirm703 publication and replace provisional monthly review link next run."
     },
     {
       "area": "hygiene",
-      "checked_at": "2027-01-01",
-      "result": "Reread January834 and78 unique previous action/related targets and comment threads; all open, no new human acknowledgements or checked boxes. Six existing Repo Assist drafts remain; one new648 draft intent. Monthly update includes514 and provisional branch-review link.",
-      "follow_up": "Confirm648 publication and replace provisional monthly review URL next run."
+      "checked_at": "2027-01-02",
+      "result": "Reread January834 and73 linked comment threads: no new human acknowledgements/checked items. Existing monthly target states verified against live open issue/PR inventories; repaired648 review to842. Selected0/2/3/9 substantive, no fallback needed.",
+      "follow_up": null
+    },
+    {
+      "area": "release",
+      "checked_at": "2027-01-02",
+      "result": "Latest v0.2.61 Dec30; isolated configuration diagnostic fix does not justify a separate release-preparation PR.",
+      "follow_up": null
     }
   ],
   "completed_actions": [
@@ -743,8 +763,8 @@
     },
     {
       "task": 2,
-      "item": "Resume oldest unaddressed backlog after #514",
-      "note": "514 measured current CI and linked515/516 sequencing.648 drafted; confirm publication and repair monthly review URL. Keep coordinated314/533 candidates; preserve maintainer holds."
+      "item": "Resume oldest unaddressed backlog after #703",
+      "note": "700 awaits explicit400 invalid_grant approval;703 draft submitted, confirm publication and repair monthly link.701 requires contract choice; keep314/533 candidates and maintainer holds."
     }
   ]
 }
