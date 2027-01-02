@@ -1210,6 +1210,9 @@ func (s *ThirdpartyOAuth2ProviderService) ListProtectedResources(ctx context.Con
 // that all required_scopes are valid for the referenced service. This enforces referential
 // integrity between agents and their declared service requirements.
 //
+// It also rejects an empty scope ceiling for a service that defines scopes: token exchange could
+// never grant a scope of that service, and the user could not repair this by consenting again.
+//
 // Uses the repository directly to avoid unnecessary secret decryption — only Scopes and
 // DisplayName are needed for validation.
 func (s *ThirdpartyOAuth2ProviderService) ValidateServiceRequirements(
@@ -1235,6 +1238,19 @@ func (s *ThirdpartyOAuth2ProviderService) ValidateServiceRequirements(
 				)
 			}
 			return err
+		}
+
+		if !sr.RequireAllScopes && len(sr.RequiredScopes) == 0 && len(entity.Scopes) > 0 {
+			s.logger.WarnContext(ctx, "empty scope ceiling for scoped service",
+				"service_id", sr.ServiceID,
+				"service_name", entity.DisplayName,
+				"index", i)
+			return storage.NewStorageError(
+				"ValidateServiceRequirements",
+				storage.ErrorKindValidation,
+				nil,
+				"service "+entity.DisplayName+" defines scopes: set required_scopes or require_all_scopes: true (index "+strconv.Itoa(i)+")",
+			)
 		}
 
 		serviceScopes := make(map[string]bool)

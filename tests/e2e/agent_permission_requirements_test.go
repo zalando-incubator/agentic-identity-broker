@@ -418,6 +418,62 @@ var _ = Describe("Agent Permission Requirements", func() {
 				Expect(errMsg).ToNot(BeEmpty())
 			})
 		})
+
+		// Spec: spec.md FR-004a, an empty scope ceiling for a scoped service is rejected
+		Context("with neither required_scopes nor require_all_scopes", func() {
+			It("should return HTTP 400 that names the service on create, update and reconciliation", func() {
+				agentPayload := func(requireAll bool) *bytes.Reader {
+					body, err := json.Marshal(map[string]interface{}{
+						"client_id":    "test-agent-empty-ceiling",
+						"display_name": "Test Agent Empty Ceiling",
+						"description":  "Test agent",
+						"service_requirements": []map[string]interface{}{{
+							"service_id":         githubService.ID,
+							"requirement_type":   "optional",
+							"required_scopes":    nil,
+							"require_all_scopes": requireAll,
+						}},
+						"permission_sets": []map[string]interface{}{
+							{"permission_set_id": githubPSID.String(), "requirement_type": "mandatory"},
+						},
+					})
+					Expect(err).ToNot(HaveOccurred())
+					return bytes.NewReader(body)
+				}
+
+				// Given: An agent that requires all scopes of GitHub
+				resp, err := adminServer.AuthenticatedPOST("/api/agents", adminPrincipal, "application/json", agentPayload(true))
+				Expect(err).ToNot(HaveOccurred())
+				Expect(resp.StatusCode).To(Equal(http.StatusCreated))
+				created, err := readJSONResponse(resp)
+				Expect(err).ToNot(HaveOccurred())
+				agentPath := "/api/agents/" + created["id"].(string)
+
+				// When: A write leaves GitHub with an empty scope ceiling
+				for _, write := range []struct{ method, path string }{
+					{http.MethodPost, "/api/agents"},
+					{http.MethodPut, agentPath},
+					{http.MethodPut, "/api/agents?external_id=empty-ceiling"},
+				} {
+					resp, err := adminServer.DirectRequest(write.method, write.path, adminPrincipal,
+						map[string]string{"Content-Type": "application/json"}, agentPayload(false))
+					Expect(err).ToNot(HaveOccurred())
+
+					// Then: System rejects it and names the service
+					Expect(resp.StatusCode).To(Equal(http.StatusBadRequest), write.method+" "+write.path)
+					errResp, err := readJSONResponse(resp)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(errResp["message"]).To(And(ContainSubstring("GitHub"), ContainSubstring("require_all_scopes: true")), write.method+" "+write.path)
+				}
+
+				// And: The stored agent is unchanged
+				resp, err = adminServer.AuthenticatedGET(agentPath, adminPrincipal)
+				Expect(err).ToNot(HaveOccurred())
+				stored, err := readJSONResponse(resp)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(stored["service_requirements"]).To(Equal(created["service_requirements"]))
+			})
+		})
 	})
 
 	// ===========================================================================
