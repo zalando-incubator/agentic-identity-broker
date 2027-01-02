@@ -569,7 +569,7 @@ var _ = Describe("Admin agent create-or-update by external ID", func() {
 			legacy = nil
 			for range 3 {
 				a := fixtures.AgentWithExternalID(id.ExternalID(id.NewAgentID().String()), fixtures.PlaceholderPermissionSetID)
-				a.ServiceRequirements = []storage.ServiceRequirement{{ServiceID: fixtures.PlaceholderServiceID, RequirementType: storage.RequirementTypeOptional}}
+				a.ServiceRequirements = []storage.ServiceRequirement{{ServiceID: fixtures.PlaceholderServiceID, RequirementType: storage.RequirementTypeOptional, RequireAllScopes: true}}
 				a.ClientURIs = []string{"https://agent.example/" + id.NewAgentID().String() + ".json"}
 				permissionSets, err := json.Marshal(a.PermissionSets)
 				Expect(err).To(Succeed())

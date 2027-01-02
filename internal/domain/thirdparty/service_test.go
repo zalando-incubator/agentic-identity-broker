@@ -2346,6 +2346,53 @@ func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirements_InvalidScop
 	mockRepo.AssertExpectations(t)
 }
 
+func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirements_EmptyRequiredScopes(t *testing.T) {
+	scoped := []model.OAuthScope{{ScopeValue: "repo"}}
+	tests := []struct {
+		name             string
+		serviceScopes    []model.OAuthScope
+		requiredScopes   []string
+		requireAllScopes bool
+		wantRejected     bool
+	}{
+		{name: "nil list for a scoped service", serviceScopes: scoped, wantRejected: true},
+		{name: "empty list for a scoped service", serviceScopes: scoped, requiredScopes: []string{}, wantRejected: true},
+		{name: "all scopes of a scoped service", serviceScopes: scoped, requireAllScopes: true},
+		{name: "nil list for a service without scopes"},
+		{name: "empty list for a service without scopes", requiredScopes: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockRepo := new(MockRepository)
+			svc := NewThirdpartyOAuth2ProviderService(mockRepo, new(MockEncryption), newNoopBranchKeyManager(), nil, false, slog.New(slog.DiscardHandler))
+			ctx := context.Background()
+			svcID := id.NewServiceID()
+			mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{
+				ID: svcID, DisplayName: "GitHub", Scopes: tt.serviceScopes,
+			}, nil)
+
+			err := svc.ValidateServiceRequirements(ctx, []storage.ServiceRequirement{{
+				ServiceID:        svcID,
+				RequirementType:  storage.RequirementTypeOptional,
+				RequiredScopes:   tt.requiredScopes,
+				RequireAllScopes: tt.requireAllScopes,
+			}})
+
+			if !tt.wantRejected {
+				require.NoError(t, err)
+				return
+			}
+			var storageErr *storage.StorageError
+			require.ErrorAs(t, err, &storageErr)
+			assert.Equal(t, storage.ErrorKindValidation, storageErr.Kind)
+			assert.Contains(t, storageErr.Message, "GitHub")
+			assert.Contains(t, storageErr.Message, "required_scopes")
+			assert.Contains(t, storageErr.Message, "require_all_scopes: true")
+			assert.Contains(t, storageErr.Message, "index 0")
+		})
+	}
+}
+
 func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirements_SecondIndexError(t *testing.T) {
 	mockRepo := new(MockRepository)
 	mockEnc := new(MockEncryption)

@@ -1037,6 +1037,11 @@ When an agent has service requirements, the user can grant it only capabilities 
 are all among those requirements. Only those capabilities count in the checks above. Agent writes
 apply the same checks and return **400** instead.
 
+A service requirement for a service that defines scopes needs `required_scopes` with at least one
+scope, or `require_all_scopes: true`. Agent writes return **400** if both are missing, because the
+agent could then never get a scope of that service. For a service without scopes, leave
+`required_scopes` empty.
+
 You can remove a capability that only grants hold. Those grants then stop working, and the user
 is sent to the consent page to consent again.
 

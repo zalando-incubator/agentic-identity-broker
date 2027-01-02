@@ -4620,6 +4620,8 @@ components:
           description: |
             Optional OAuth2 scopes the agent requires from this service. Must be empty when
             `require_all_scopes` is true. Omit or provide an empty array for a scope-less service.
+            For a service that defines scopes, a create, update or reconciliation with an empty list
+            and `require_all_scopes: false` returns 400.
             Supplied scopes are case-sensitive and must match service definitions.
           example:
             - repo
@@ -4630,7 +4632,8 @@ components:
           description: |
             When true, the agent receives the full scope union its granted permission sets
             provide for this service; required_scopes must be empty. When false (default),
-            required_scopes is the per-agent scope ceiling.
+            required_scopes is the per-agent scope ceiling and must name at least one scope if
+            the service defines scopes.
 
     ServiceRequirementRequest:
       type: object
@@ -4658,6 +4661,8 @@ components:
           description: |
             Optional OAuth2 scopes the agent requires from this service. Must be empty when
             `require_all_scopes` is true. Omit or provide an empty array for a scope-less service.
+            For a service that defines scopes, a create, update or reconciliation with an empty list
+            and `require_all_scopes: false` returns 400.
             Supplied scopes must exist in the referenced service's scope definitions.
           example:
             - repo
@@ -4668,7 +4673,8 @@ components:
           description: |
             When true, the agent receives the full scope union its granted permission sets
             provide for this service; required_scopes must be empty. When false (default),
-            required_scopes is the per-agent scope ceiling.
+            required_scopes is the per-agent scope ceiling and must name at least one scope if
+            the service defines scopes.
 
     ClientRegistration:
       type: string
