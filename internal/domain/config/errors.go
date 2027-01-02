@@ -18,7 +18,11 @@ type ConfigError struct {
 func (e *ConfigError) Error() string {
 	var msg string
 	if e.Field != "" {
-		msg = fmt.Sprintf("configuration error: invalid value %q for field %q", e.Value, e.Field)
+		if e.Value == nil {
+			msg = fmt.Sprintf("configuration error for field %q", e.Field)
+		} else {
+			msg = fmt.Sprintf("configuration error: invalid value %q for field %q", e.Value, e.Field)
+		}
 	} else {
 		msg = "configuration error"
 	}

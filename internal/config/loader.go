@@ -553,7 +553,7 @@ func (l *Loader) loadYAML(skipCredentialFiles bool) (map[string]ports.Credential
 		return nil, &config.ConfigError{
 			Field:    "config_file",
 			Value:    absPath,
-			Expected: "valid YAML syntax",
+			Expected: "readable configuration file",
 			Source:   "yaml",
 			Err:      err,
 		}
@@ -561,7 +561,7 @@ func (l *Loader) loadYAML(skipCredentialFiles bool) (map[string]ports.Credential
 
 	var credentialFiles map[string]ports.CredentialFileBinding
 	if !skipCredentialFiles {
-		credentialFiles, err = l.decodeCredentialFilesYAML(data)
+		credentialFiles, err = l.decodeCredentialFilesYAML(data, absPath)
 		if err != nil {
 			return nil, err
 		}

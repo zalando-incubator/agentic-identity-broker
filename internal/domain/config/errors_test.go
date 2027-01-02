@@ -33,6 +33,15 @@ func TestConfigError_Error(t *testing.T) {
 			wantMsg: "configuration error: invalid value \"/path/to/config.yaml\" for field \"config_file\" (expected: valid YAML syntax): yaml: line 5: mapping values not allowed",
 		},
 		{
+			name: "field without a value",
+			err: &ConfigError{
+				Field:    "config_file",
+				Expected: "valid YAML syntax",
+				Source:   "yaml",
+			},
+			wantMsg: "configuration error for field \"config_file\" (expected: valid YAML syntax) [source: yaml]",
+		},
+		{
 			name: "minimal error",
 			err: &ConfigError{
 				Field: "log.level",
