@@ -35,6 +35,7 @@ An administrator needs to define which third-party services an agent requires (m
 5. **Given** an existing agent, **When** the administrator updates it via PUT `/api/agents/{agent-id}` with modified service requirements, **Then** the system replaces the entire service requirements configuration with the new definition
 6. **Given** a service requirement referencing a non-existent service_id, **When** the request is processed, **Then** the system returns HTTP 400 with error indicating the invalid service reference
 7. **Given** a service requirement with scopes not defined in the referenced service, **When** the request is processed, **Then** the system returns HTTP 400 with error listing the invalid scope names
+8. **Given** a service requirement with empty `required_scopes` and `require_all_scopes: false` for a service that defines scopes, **When** an agent is created, updated or reconciled by external ID, **Then** the system returns HTTP 400 with an error that names the service, and a stored agent stays unchanged
 
 ---
 

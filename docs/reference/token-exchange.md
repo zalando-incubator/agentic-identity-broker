@@ -654,7 +654,7 @@ Grant coverage denials use the first applicable detail below. Scope unions, agen
 
 `grant_missing` and `grant_expired` retain their existing meanings. An originally empty scope union remains covered. `RequireAllScopes` bypasses the ceiling; an agent with no service requirements uses the permission-set union directly.
 
-Consenting again cannot resolve `grant_scope_intersection_empty`. An administrator must change `required_scopes` or set `require_all_scopes: true` for the service. The Admin API rejects an empty `required_scopes` list without `require_all_scopes` for a service that defines scopes. An agent stored before this rule, or a service that gets its first scopes later, can still have one.
+If `grant_scope_intersection_empty` comes from an empty ceiling (`required_scopes` is empty and `require_all_scopes` is false), consenting again cannot resolve it. An administrator must set `required_scopes` or `require_all_scopes: true` for the service. The Admin API rejects an empty `required_scopes` list without `require_all_scopes` for a service that defines scopes. An agent stored before this rule, or a service that gets its first scopes later, can still have an empty ceiling.
 
 #### Agent-subject denials
 

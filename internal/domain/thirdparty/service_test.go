@@ -2364,7 +2364,7 @@ func TestThirdpartyOAuth2ProviderService_ValidateServiceRequirements_EmptyRequir
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mockRepo := new(MockRepository)
-			svc := NewThirdpartyOAuth2ProviderService(mockRepo, new(MockEncryption), newNoopBranchKeyManager(), nil, false, slog.Default())
+			svc := NewThirdpartyOAuth2ProviderService(mockRepo, new(MockEncryption), newNoopBranchKeyManager(), nil, false, slog.New(slog.DiscardHandler))
 			ctx := context.Background()
 			svcID := id.NewServiceID()
 			mockRepo.On("Get", ctx, svcID).Return(&model.ThirdpartyOAuth2ProviderEntity{

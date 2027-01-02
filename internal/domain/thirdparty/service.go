@@ -1241,10 +1241,6 @@ func (s *ThirdpartyOAuth2ProviderService) ValidateServiceRequirements(
 		}
 
 		if !sr.RequireAllScopes && len(sr.RequiredScopes) == 0 && len(entity.Scopes) > 0 {
-			s.logger.WarnContext(ctx, "empty scope ceiling for scoped service",
-				"service_id", sr.ServiceID,
-				"service_name", entity.DisplayName,
-				"index", i)
 			return storage.NewStorageError(
 				"ValidateServiceRequirements",
 				storage.ErrorKindValidation,

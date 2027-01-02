@@ -419,44 +419,55 @@ var _ = Describe("Agent Permission Requirements", func() {
 			})
 		})
 
-		// Spec: spec.md FR-004a, an empty scope ceiling for a scoped service is rejected
 		Context("with neither required_scopes nor require_all_scopes", func() {
-			It("should return HTTP 400 that names the service on create, update and reconciliation", func() {
-				agentPayload := func(requireAll bool) *bytes.Reader {
-					body, err := json.Marshal(map[string]interface{}{
-						"client_id":    "test-agent-empty-ceiling",
-						"display_name": "Test Agent Empty Ceiling",
-						"description":  "Test agent",
-						"service_requirements": []map[string]interface{}{{
-							"service_id":         githubService.ID,
-							"requirement_type":   "optional",
-							"required_scopes":    nil,
-							"require_all_scopes": requireAll,
-						}},
-						"permission_sets": []map[string]interface{}{
-							{"permission_set_id": githubPSID.String(), "requirement_type": "mandatory"},
-						},
-					})
-					Expect(err).ToNot(HaveOccurred())
-					return bytes.NewReader(body)
-				}
+			var (
+				agentPath string
+				created   map[string]interface{}
+			)
 
+			agentPayload := func(agent *storage.Agent, requireAll bool) *bytes.Reader {
+				body, err := json.Marshal(map[string]interface{}{
+					"client_id":    agent.ClientID,
+					"display_name": agent.DisplayName,
+					"description":  agent.Description,
+					"service_requirements": []map[string]interface{}{{
+						"service_id":         githubService.ID,
+						"requirement_type":   "optional",
+						"required_scopes":    nil,
+						"require_all_scopes": requireAll,
+					}},
+					"permission_sets": []map[string]interface{}{
+						{"permission_set_id": githubPSID.String(), "requirement_type": "mandatory"},
+					},
+				})
+				Expect(err).ToNot(HaveOccurred())
+				return bytes.NewReader(body)
+			}
+
+			BeforeEach(func() {
 				// Given: An agent that requires all scopes of GitHub
-				resp, err := adminServer.AuthenticatedPOST("/api/agents", adminPrincipal, "application/json", agentPayload(true))
+				resp, err := adminServer.AuthenticatedPOST("/api/agents", adminPrincipal, "application/json",
+					agentPayload(fixtures.ValidAgent(), true))
 				Expect(err).ToNot(HaveOccurred())
 				Expect(resp.StatusCode).To(Equal(http.StatusCreated))
-				created, err := readJSONResponse(resp)
+				created, err = readJSONResponse(resp)
 				Expect(err).ToNot(HaveOccurred())
-				agentPath := "/api/agents/" + created["id"].(string)
+				agentPath = "/api/agents/" + created["id"].(string)
+			})
 
+			// Scenario 8 from specs/011-agent-permission-requirements/spec.md (User Story 1)
+			It("should return HTTP 400 that names the service on create, update and reconciliation", func() {
 				// When: A write leaves GitHub with an empty scope ceiling
-				for _, write := range []struct{ method, path string }{
-					{http.MethodPost, "/api/agents"},
-					{http.MethodPut, agentPath},
-					{http.MethodPut, "/api/agents?external_id=empty-ceiling"},
+				for _, write := range []struct {
+					method, path string
+					agent        *storage.Agent
+				}{
+					{http.MethodPost, "/api/agents", fixtures.AnotherAgent()},
+					{http.MethodPut, agentPath, fixtures.ValidAgent()},
+					{http.MethodPut, "/api/agents?external_id=empty-ceiling", fixtures.AnotherAgent()},
 				} {
 					resp, err := adminServer.DirectRequest(write.method, write.path, adminPrincipal,
-						map[string]string{"Content-Type": "application/json"}, agentPayload(false))
+						map[string]string{"Content-Type": "application/json"}, agentPayload(write.agent, false))
 					Expect(err).ToNot(HaveOccurred())
 
 					// Then: System rejects it and names the service
@@ -467,7 +478,7 @@ var _ = Describe("Agent Permission Requirements", func() {
 				}
 
 				// And: The stored agent is unchanged
-				resp, err = adminServer.AuthenticatedGET(agentPath, adminPrincipal)
+				resp, err := adminServer.AuthenticatedGET(agentPath, adminPrincipal)
 				Expect(err).ToNot(HaveOccurred())
 				stored, err := readJSONResponse(resp)
 				Expect(err).ToNot(HaveOccurred())
